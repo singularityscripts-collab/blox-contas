@@ -1,0 +1,29 @@
+<UserControl x:Class="BloxCode.UI.Pages.OpenPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:BloxCode.UI">
+    <ScrollViewer x:Name="Scroller" Style="{StaticResource Page.Scroll}">
+        <ui:PagePanel Margin="{StaticResource Page.End}">
+            <ui:PageBand Title="Open windows" Description="Which Roblox is which account." />
+            <ui:Section x:Name="Main" Title="Open now">
+                <ui:Section.Actions>
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="ArrangeButton" Style="{StaticResource Button.Secondary}" Content="Side by side" Click="OnArrange" />
+                        <Button x:Name="CloseAllButton" Style="{StaticResource Button.Secondary}" Content="Close all" Click="OnCloseAll" Margin="8,0,0,0" />
+                    </StackPanel>
+                </ui:Section.Actions>
+                <StackPanel x:Name="List" Margin="0,8,0,0" />
+            </ui:Section>
+            <ui:Section Title="Several accounts">
+                <ui:RowsPanel>
+                    <ui:SettingRow x:Name="SeveralRow" Title="Several accounts at once">
+                        <ui:SettingRow.Actions><CheckBox x:Name="Several" Style="{StaticResource Toggle}" Checked="OnSeveral" Unchecked="OnSeveral" /></ui:SettingRow.Actions>
+                    </ui:SettingRow>
+                    <ui:SettingRow Title="Name over each window" Description="A small label at the top of the game. Clicks go through it.">
+                        <ui:SettingRow.Actions><CheckBox x:Name="Tags" Style="{StaticResource Toggle}" Checked="OnTags" Unchecked="OnTags" /></ui:SettingRow.Actions>
+                    </ui:SettingRow>
+                </ui:RowsPanel>
+            </ui:Section>
+        </ui:PagePanel>
+    </ScrollViewer>
+</UserControl>

@@ -1,0 +1,23 @@
+<UserControl x:Class="BloxCode.UI.Pages.AccountsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:BloxCode.UI">
+    <ScrollViewer x:Name="Scroller" Style="{StaticResource Page.Scroll}">
+        <ui:PagePanel Margin="{StaticResource Page.End}">
+            <ui:PageBand Title="Accounts" Description="Each one signed in at its own place, without mixing." />
+            <ui:Section x:Name="Main" Title="Your accounts">
+                <ui:Section.Actions>
+                    <Button x:Name="AddButton" Style="{StaticResource Button.Main}" Content="Add account" Click="OnAdd" />
+                </ui:Section.Actions>
+                <StackPanel>
+                    <DockPanel x:Name="WaitingRow" Margin="0,10,0,0" Visibility="Collapsed">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Ghost}" Content="Stop waiting" Click="OnStopWaiting" />
+                        <TextBlock x:Name="WaitingText" Style="{StaticResource Text.Body}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </DockPanel>
+                    <StackPanel x:Name="List" Margin="0,8,0,0" />
+                </StackPanel>
+            </ui:Section>
+            <ui:Section Title="How it works" Description="Open an account and Roblox's own page appears, signed in as it. Click Play on a game there, as in any browser. The sign-in stays on this PC, in a folder for each account; the app doesn't see or keep passwords. Whoever uses this Windows user can open these accounts." />
+        </ui:PagePanel>
+    </ScrollViewer>
+</UserControl>

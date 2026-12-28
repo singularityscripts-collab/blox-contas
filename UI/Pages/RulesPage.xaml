@@ -1,0 +1,22 @@
+<UserControl x:Class="BloxCode.UI.Pages.RulesPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:BloxCode.UI">
+    <ScrollViewer x:Name="Scroller" Style="{StaticResource Page.Scroll}">
+        <ui:PagePanel Margin="{StaticResource Page.End}">
+            <ui:PageBand Title="The risk" Description="What Roblox says, and what this app does and doesn't do." />
+            <ui:Section Title="It can cost you the accounts">
+                <ui:Section.Actions>
+                    <Button Style="{StaticResource Button.Secondary}" Content="Read Roblox's notice" Click="OnNotice" />
+                </ui:Section.Actions>
+                <StackPanel x:Name="Risk" Margin="0,6,0,0" />
+            </ui:Section>
+            <ui:Section Title="What it does">
+                <StackPanel x:Name="Does" />
+            </ui:Section>
+            <ui:Section Title="What it never does">
+                <StackPanel x:Name="Never" />
+            </ui:Section>
+        </ui:PagePanel>
+    </ScrollViewer>
+</UserControl>
