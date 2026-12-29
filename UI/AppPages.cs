@@ -16,11 +16,26 @@ public static class AppPages
         new("Settings", L.K("Settings"), w => new SettingsPage(w), Small: true),
     };
 
-    public static void Prepare() => Accounts.Load();
+    public static void Prepare()
+    {
+        Accounts.Load();
+        // Windows can't delete the folder while a page is using it, and the sign-ins must not stay behind.
+        Installer.BeforeUninstall = () =>
+        {
+            BrowserWindow.CloseAll();
+            if (!Accounts.DeleteAll())
+                Logger.Info("AppPages::Uninstall", "The browser still holds a sign-in: it goes with the folder");
+        };
+    }
 
     /// <summary>The first time, the risk comes before anything else.</summary>
     public static bool Handle(string[] args)
     {
+        if (Accounts.Locked)
+        {
+            MessageDialog.Show(null, L.T("The list of accounts can't be opened now"), L.T("Another program is using the file, maybe the antivirus. Nothing was lost: open the app again in a minute."));
+            return false;
+        }
         if (Accounts.Data.UnderstoodAt is null)
         {
             if (new RiskWindow(null, L.T("Before you start"), RiskWindow.Start).ShowDialog() != true)
@@ -28,7 +43,9 @@ public static class AppPages
             Accounts.Data.UnderstoodAt = DateTime.Now;
             Accounts.Save();
         }
-        Accounts.DeleteLeftOvers();
+        if (Accounts.BringBack() is > 0 and var count)
+            Logger.Info("AppPages::Handle", $"{count} account(s) back on the list from their sign-ins");
+        _ = Accounts.DeleteLeftOversAsync();
         Watch.Start();
         return true;
     }

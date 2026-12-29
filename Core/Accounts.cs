@@ -20,6 +20,8 @@ public sealed class ContasData
     public bool Several { get; set; }
     public bool NameTags { get; set; } = true;
     public List<KnownWindow> Windows { get; set; } = new();
+    /// <summary>Accounts the person removed whose folder is still on this PC: the only folders the app ever deletes.</summary>
+    public List<string> Removed { get; set; } = new();
 }
 
 public static class Accounts
@@ -35,17 +37,40 @@ public static class Accounts
     public static ContasData Data { get; private set; } = new();
     public static IReadOnlyList<Account> All => Data.Accounts;
 
+    /// <summary>The list is there, but Windows didn't let it be read. Taken for an empty one, the next change would be written over it.</summary>
+    public static bool Locked { get; private set; }
+
+    /// <summary>The last change is on the disk.</summary>
+    public static bool Saved { get; private set; } = true;
+
     public static void Load()
     {
-        Data = Store.Read<ContasData>(File);
+        Locked = !CanRead();
+        Data = Locked ? new() : Store.Read<ContasData>(File);
         var seen = new HashSet<string>();
         Data.Accounts = (Data.Accounts ?? new()).Where(a => a is not null && IsId(a.Id) && seen.Add(a.Id)).ToList();
         foreach (var account in Data.Accounts)
             Tidy(account);
         Data.Windows = (Data.Windows ?? new()).Where(w => w?.Account is not null).ToList();
+        Data.Removed = (Data.Removed ?? new()).Where(id => IsId(id) && !seen.Contains(id)).Distinct().ToList();
     }
 
-    public static bool Save() => Store.Write(File, Data);
+    private static bool CanRead()
+    {
+        for (int i = 0; i < 10; i++)
+        {
+            try
+            {
+                using var file = new FileStream(File, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                return true;
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return true; }   // The first time.
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Thread.Sleep(150); }   // An antivirus or a backup passing by.
+        }
+        return false;
+    }
+
+    public static bool Save() => Saved = !Locked && Store.Write(File, Data);
 
     /// <summary>It names a folder, so nothing but what we make ourselves.</summary>
     private static bool IsId(string? id) => id is { Length: 32 } && id.All(char.IsAsciiHexDigitLower);
@@ -89,27 +114,71 @@ public static class Accounts
     /// <summary>Takes it off the list, and its sign-in off this PC. The browser lets go of its files a moment after it closes.</summary>
     public static async Task<bool> RemoveAsync(Account account)
     {
+        if (RobloxWindows.Waiting == account)
+            RobloxWindows.StopWaiting();
         Data.Accounts.Remove(account);
         Data.Windows.RemoveAll(w => w.Account == account.Id);
+        Data.Removed.Add(account.Id);   // If the app closes before the end, the next start finishes it.
         Save();
         for (int i = 0; i < 20; i++)
         {
-            if (Delete(FolderOf(account)))
+            if (await DeleteRemovedAsync(account.Id))
                 return true;
             await Task.Delay(500);
         }
-        return false;   // The next start does it.
+        return false;
     }
 
-    /// <summary>Sign-ins of accounts that are no longer on the list.</summary>
-    public static void DeleteLeftOvers()
+    private static async Task<bool> DeleteRemovedAsync(string id)
     {
-        // With no list at all, it may be the list that was lost: better to leave things than to sign everyone out.
-        if (!System.IO.File.Exists(File) || System.IO.File.Exists(File + ".damaged") || !Directory.Exists(Folders))
-            return;
-        foreach (string folder in Directory.GetDirectories(Folders))
-            if (IsId(Path.GetFileName(folder)) && Find(Path.GetFileName(folder)) is null)
-                Delete(folder);
+        if (!await Task.Run(() => Delete(Path.Combine(Folders, id))))
+            return false;
+        Data.Removed.Remove(id);
+        Save();
+        return true;
+    }
+
+    /// <summary>Sign-ins of removed accounts that the browser was still holding. Any other folder that isn't on the list is left alone.</summary>
+    public static async Task DeleteLeftOversAsync()
+    {
+        foreach (string id in Data.Removed.ToList())
+            if (Find(id) is null)
+                await DeleteRemovedAsync(id);
+    }
+
+    /// <summary>
+    /// The list was lost or damaged, but the sign-ins are still here: their accounts go back to it, without the nicknames,
+    /// which only the list had. How many came back.
+    /// </summary>
+    public static int BringBack()
+    {
+        if (Locked || !Directory.Exists(Folders))
+            return 0;
+        int count = 0;
+        // EBWebView is what the browser makes: without it nobody ever signed in there.
+        foreach (var folder in new DirectoryInfo(Folders).GetDirectories().OrderBy(f => f.CreationTimeUtc))
+            if (IsId(folder.Name) && Find(folder.Name) is null && !Data.Removed.Contains(folder.Name) && Directory.Exists(Path.Combine(folder.FullName, "EBWebView")))
+            {
+                var account = new Account { Id = folder.Name, Nickname = L.F($"Account {Data.Accounts.Count + 1}"), Note = L.T("The list lost its name. Open it to see whose it is."), Colour = NextColour() };
+                Tidy(account);
+                Data.Accounts.Add(account);
+                count++;
+            }
+        if (count > 0)
+            Save();
+        return count;
+    }
+
+    /// <summary>Every sign-in, when the app is being uninstalled. The browser may take some seconds to let go.</summary>
+    public static bool DeleteAll()
+    {
+        for (int i = 0; i < 20; i++)
+        {
+            if (Delete(Folders))
+                return true;
+            Thread.Sleep(250);
+        }
+        return false;
     }
 
     private static bool Delete(string folder)

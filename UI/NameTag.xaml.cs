@@ -44,14 +44,15 @@ public partial class NameTag : Window
         if (!GetWindowRect(_me, out var me))
             return;
         int x = inside.Left + (inside.Right - inside.Left - (me.Right - me.Left)) / 2, y = inside.Top + 6;
+        bool front = GetForegroundWindow() == _game;
+        // Not over everything any more, before anything else: it would stay a moment over what covers the game now.
+        if (!front && (GetWindowLong(_me, -20) & 0x8) != 0)
+            SetWindowPos(_me, -2, 0, 0, 0, 0, 0x1 | 0x2 | 0x10);
         var above = GetWindow(_game, 3);   // The one just over the game.
         uint still = x == me.Left && y == me.Top ? 0x2u : 0;   // NOMOVE
-        bool front = GetForegroundWindow() == _game;
         if (above == _me && still != 0 && !front)
             return;
         SetWindowPos(_me, front ? -1 : above == _me ? GetWindow(_me, 3) : above, x, y, 0, 0, 0x1 | 0x10 | still);   // NOSIZE | NOACTIVATE
-        if (!front && (GetWindowLong(_me, -20) & 0x8) != 0)
-            SetWindowPos(_me, -2, 0, 0, 0, 0, 0x1 | 0x2 | 0x10);   // Not over everything any more; placed next time.
     }
 
     private struct Edges { public int Left, Top, Right, Bottom; }

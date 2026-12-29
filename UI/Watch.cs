@@ -11,7 +11,7 @@ public static class Watch
     private static readonly DispatcherTimer Tags = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private static readonly Dictionary<int, NameTag> Shown = new();
     private static string _last = "";
-    private static bool _busy;
+    private static Task? _looking;
 
     public static List<RobloxWindow> Windows { get; private set; } = new();
     public static event Action? Changed;
@@ -20,7 +20,11 @@ public static class Watch
 
     static Watch()
     {
-        Timer.Tick += async (_, _) => await LookAsync();
+        Timer.Tick += (_, _) =>
+        {
+            if (_looking is not { IsCompleted: false })
+                _ = LookAsync();
+        };
         Tags.Tick += (_, _) => PlaceTags();
     }
 
@@ -32,15 +36,23 @@ public static class Watch
         Application.Current.Exit += (_, _) => { Timer.Stop(); Tags.Stop(); };
     }
 
+    /// <summary>When it ends, <see cref="Windows"/> is no older than the call.</summary>
     public static async Task LookAsync()
     {
-        if (_busy)
-            return;
-        _busy = true;
+        if (_looking is { IsCompleted: false } before)
+            await before;   // It may have asked Windows before what the caller just did.
+        if (_looking is not { IsCompleted: false })
+            _looking = LookOnceAsync();
+        await _looking;
+    }
+
+    private static async Task LookOnceAsync()
+    {
         try
         {
             var waiting = RobloxWindows.Waiting;
-            Windows = await Task.Run(() => RobloxWindows.Look(DateTime.UtcNow));
+            var sight = await Task.Run(RobloxWindows.See);
+            Windows = RobloxWindows.Settle(sight, DateTime.UtcNow);
             if (waiting is not null && RobloxWindows.Waiting is null && Windows.Any(w => w.Account == waiting))
                 Arrived?.Invoke(waiting);
             string now = $"{RobloxWindows.Waiting?.Id}/{string.Join(',', Windows.Select(w => $"{w.Process.Pid}:{w.Account?.Id}:{w.Account?.Nickname}:{w.Account?.Colour}"))}";
@@ -52,7 +64,6 @@ public static class Watch
             RefreshTags();
         }
         catch (Exception ex) { Logger.Error("Watch", ex); }
-        finally { _busy = false; }
     }
 
     /// <summary>One name for each window we know, made and taken away as they come and go.</summary>

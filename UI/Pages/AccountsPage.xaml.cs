@@ -14,17 +14,22 @@ public partial class AccountsPage : UserControl
         InitializeComponent();
         Localizer.Apply(this);
         Show();
-        Loaded += (_, _) => Watch.Changed += Show;
+        Loaded += (_, _) =>
+        {
+            Watch.Changed += Show;
+            Show();   // What changed since it was made.
+        };
         Unloaded += (_, _) => Watch.Changed -= Show;
     }
 
     private void Show()
     {
+        using var focus = new KeepFocus(List);
         List.Children.Clear();
         foreach (var account in Accounts.All)
         {
             var open = Watch.Windows.FirstOrDefault(w => w.Account == account);
-            string state = open is not null ? L.T("Playing now") : account.LastOpened is { } last ? L.F($"Last opened {last:g}") : L.T("Not opened yet");
+            string state = open is not null ? L.T("Playing now") : RobloxWindows.Waiting == account ? L.T("Opening Roblox…") : account.LastOpened is { } last ? L.F($"Last opened {last:g}") : L.T("Not opened yet");
             var line = Ui.Line(account.Nickname, account.Note.Length > 0 ? $"{state}  ·  {account.Note}" : state,
                 open is not null ? Ui.Button(L.T("Go to the game"), "Button.Primary", () => RobloxWindows.Show(open), L.F($"Go to {account.Nickname}'s game"))
                     : Ui.Button(L.T("Open"), "Button.Primary", () => BrowserWindow.Open(_window, account), L.F($"Open {account.Nickname}")),
@@ -50,6 +55,7 @@ public partial class AccountsPage : UserControl
             return;
         var account = Accounts.Add(dialog.NicknameText, dialog.NoteText, dialog.Colour);
         Show();
+        CheckSaved();
         BrowserWindow.Open(_window, account, isNew: true);
     }
 
@@ -62,7 +68,9 @@ public partial class AccountsPage : UserControl
         {
             Accounts.Change(account, dialog.NicknameText, dialog.NoteText, dialog.Colour);
             Watch.RefreshTags();
+            BrowserWindow.Refresh(account);
             Show();
+            CheckSaved();
             return;
         }
         if (!MessageDialog.Ask(_window, L.F($"Remove {account.Nickname}?"), L.T("It is signed out of this PC and leaves the list. The account at Roblox stays as it is: to use it here again, sign in again."), L.T("Remove"), L.T("Cancel"), danger: true))
@@ -71,8 +79,16 @@ public partial class AccountsPage : UserControl
         var removing = Accounts.RemoveAsync(account);
         await Watch.LookAsync();
         Show();
-        if (!await removing)
-            Logger.Info("AccountsPage::Remove", "The browser still holds the folder: the next start deletes it");
+        if (await removing)
+            return;
+        Logger.Info("AccountsPage::Remove", "The browser still holds the folder: the next start deletes it");
+        MessageDialog.Show(_window, L.T("Almost removed"), L.F($"{account.Nickname} left the list, but Windows is still using part of the sign-in. It is deleted the next time this app opens."));
+    }
+
+    private void CheckSaved()
+    {
+        if (!Accounts.Saved)
+            MessageDialog.Show(_window, L.T("The list couldn't be saved"), L.T("Windows didn't let the app write its file. Check if the disk is full: closing the app now loses this change."));
     }
 
     private void OnStopWaiting(object sender, RoutedEventArgs e)

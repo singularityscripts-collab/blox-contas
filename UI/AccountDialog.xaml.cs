@@ -6,6 +6,9 @@ namespace BloxCode.UI;
 
 public partial class AccountDialog : Window
 {
+    /// <summary>In the order of <see cref="Accounts.Colours"/>, for whoever can't see or tell them apart.</summary>
+    public static readonly string[] ColourNames = { L.K("Orange"), L.K("Pink"), L.K("Purple"), L.K("Blue"), L.K("Teal"), L.K("Green"), L.K("Mustard"), L.K("Grey") };
+
     public string NicknameText => Nickname.Text.Trim();
     public string NoteText => Note.Text;
     public int Colour { get; private set; }
@@ -28,9 +31,9 @@ public partial class AccountDialog : Window
             var choice = new RadioButton
             {
                 GroupName = "colour", IsChecked = i == Colour, Padding = new Thickness(6),
-                Content = new Border { Width = 20, Height = 20, Background = Swatch.Of(i) },
+                Content = new Border { Width = 20, Height = 20, Background = Swatch.Of(i) }, ToolTip = L.T(ColourNames[i]),
             }.Styled("Segment");
-            System.Windows.Automation.AutomationProperties.SetName(choice, L.F($"Colour {i + 1}"));
+            System.Windows.Automation.AutomationProperties.SetName(choice, L.T(ColourNames[i]));
             choice.Checked += (_, _) => Colour = colour;
             Colours.Children.Add(choice);
         }

@@ -7,11 +7,11 @@
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="52" GlassFrameThickness="0,0,0,1" ResizeBorderThickness="6" UseAeroCaptionButtons="False" />
     </WindowChrome.WindowChrome>
-    <DockPanel>
+    <DockPanel x:Name="Root">
         <DockPanel DockPanel.Dock="Top" Height="52" LastChildFill="True">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
                 <Button Style="{StaticResource Button.Caption}" Content="&#xE921;" AutomationProperties.Name="Minimize" Click="OnMinimize" />
-                <Button Style="{StaticResource Button.Caption}" Content="&#xE922;" AutomationProperties.Name="Maximize" Click="OnMaximize" />
+                <Button x:Name="MaximizeButton" Style="{StaticResource Button.Caption}" Content="&#xE922;" AutomationProperties.Name="Maximize" Click="OnMaximize" />
                 <Button Style="{StaticResource Button.CaptionClose}" Content="&#xE8BB;" AutomationProperties.Name="Close" Click="OnClose" />
             </StackPanel>
             <ContentControl x:Name="Badge" DockPanel.Dock="Left" Margin="14,0,0,0" VerticalAlignment="Center" Focusable="False" />
@@ -22,9 +22,9 @@
             <TextBlock x:Name="Address" Style="{StaticResource Text.Muted}" Margin="8,0,12,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
         </DockPanel>
         <Border x:Name="Message" DockPanel.Dock="Top" Background="{DynamicResource Brush.AccentSoft}" Padding="16,10" Visibility="Collapsed">
-            <TextBlock x:Name="MessageText" Style="{StaticResource Text.Body}" TextWrapping="Wrap" />
+            <TextBlock x:Name="MessageText" AutomationProperties.LiveSetting="Assertive" Style="{StaticResource Text.Body}" TextWrapping="Wrap" />
         </Border>
-        <Grid>
+        <Grid x:Name="Host">
             <TextBlock x:Name="Opening" Text="Opening Roblox's page…" Style="{StaticResource Text.Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
             <web:WebView2 x:Name="View" Visibility="Hidden" />
         </Grid>

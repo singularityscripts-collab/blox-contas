@@ -20,12 +20,17 @@ public partial class OpenPage : UserControl
             : L.F($"Against Roblox's rules: it may ban the accounts. This PC has memory for {limit} at most.");
         _ready = true;
         Show();
-        Loaded += (_, _) => Watch.Changed += Show;
+        Loaded += (_, _) =>
+        {
+            Watch.Changed += Show;
+            Show();   // What changed since it was made.
+        };
         Unloaded += (_, _) => Watch.Changed -= Show;
     }
 
     private void Show()
     {
+        using var focus = new KeepFocus(List);
         List.Children.Clear();
         foreach (var window in Watch.Windows)
         {
@@ -49,13 +54,21 @@ public partial class OpenPage : UserControl
     private async Task CloseAsync(IReadOnlyList<RobloxWindow> windows)
     {
         List.IsEnabled = CloseAllButton.IsEnabled = false;
-        await RobloxWindows.CloseAsync(windows, TimeSpan.FromSeconds(6));
+        bool closed = await RobloxWindows.CloseAsync(windows, TimeSpan.FromSeconds(6));
         await Watch.LookAsync();
         List.IsEnabled = true;
         Show();
+        if (!closed)
+            MessageDialog.Show(_window, L.T("Roblox didn't close"), L.T("Windows didn't let this app close it. Close it with its own X."));
     }
 
-    private void OnArrange(object sender, RoutedEventArgs e) => RobloxWindows.Arrange(Watch.Windows);
+    private async void OnArrange(object sender, RoutedEventArgs e)
+    {
+        var windows = Watch.Windows;
+        ArrangeButton.IsEnabled = false;
+        try { await Task.Run(() => RobloxWindows.Arrange(windows)); }
+        finally { ArrangeButton.IsEnabled = Watch.Windows.Count > 1; }
+    }
 
     private async void OnCloseAll(object sender, RoutedEventArgs e)
     {

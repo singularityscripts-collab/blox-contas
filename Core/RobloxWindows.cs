@@ -15,7 +15,11 @@ public enum LaunchResult { Started, NeedsBloxCode, Failed }
 public static class RobloxWindows
 {
     public const string Player = "RobloxPlayerBeta";
+    /// <summary>What Roblox runs to update itself; it starts the player again when it is done.</summary>
+    private static readonly string[] Updaters = { "RobloxPlayerInstaller", "RobloxPlayerLauncher" };
     private static readonly TimeSpan Patience = TimeSpan.FromMinutes(6);   // Roblox may have to update first.
+    private static readonly TimeSpan Blink = TimeSpan.FromSeconds(10);     // One window closes before the next one opens.
+    private static readonly TimeSpan JustOpened = TimeSpan.FromSeconds(90);
 
     public static IOptimizerSystem Pc { get; set; } = new WindowsOptimizerSystem();
     /// <summary>The window of a process, asked of Windows; the tests answer themselves.</summary>
@@ -23,46 +27,89 @@ public static class RobloxWindows
 
     /// <summary>The account whose window hasn't appeared yet.</summary>
     public static Account? Waiting { get; private set; }
+    public static DateTime WaitingSince { get; private set; }
     private static HashSet<(int, DateTime?)> _before = new();
     private static DateTime _until;
+    private static volatile int _wait;   // Counts the waits, to tell a look from before one.
+    private static readonly Dictionary<KnownWindow, DateTime> Windowless = new();
 
-    private static List<ProcessEntry> Open()
+    /// <summary>What Windows said at one moment. Asking takes a while, so it is done away from the interface, and touches nothing.</summary>
+    /// <param name="Sure">Windows told which processes have a window. One without is the one Roblox leaves by the clock.</param>
+    public sealed record Sight(int Wait, bool Sure, List<(ProcessEntry Process, bool HasWindow, IntPtr Handle)> Players);
+
+    public static Sight See()
     {
-        // Without a window it is the one Roblox leaves by the clock.
+        int wait = _wait;
         var owners = Pc.WindowOwners();
-        return Pc.Processes(Player).Where(p => owners?.Contains(p.Pid) != false).ToList();
+        var players = Pc.Processes(Player).OrderBy(p => p.StartedAt).Select(p => (p, HasWindow: owners?.Contains(p.Pid) != false)).ToList();
+        return new Sight(wait, owners is not null, players.Select(p => (p.p, p.HasWindow, p.HasWindow ? HandleOf(p.p.Pid) : IntPtr.Zero)).ToList());
     }
 
     private static bool Same(KnownWindow window, ProcessEntry process) => window.Pid == process.Pid && process.StartedAt is { } at && Math.Abs((at - window.StartedAt).TotalSeconds) < 1;
 
-    /// <summary>What is open now, in the order it was opened. Gives the window that was being waited for to its account.</summary>
-    public static List<RobloxWindow> Look(DateTime now)
+    public static List<RobloxWindow> Look(DateTime now) => Settle(See(), now);
+
+    /// <summary>
+    /// What is open now, in the order it was opened. Gives the window that was being waited for to its account.
+    /// It changes the list of accounts, so only the interface's thread calls it.
+    /// </summary>
+    public static List<RobloxWindow> Settle(Sight sight, DateTime now)
     {
-        var open = Open().OrderBy(p => p.StartedAt).ToList();
+        var open = sight.Players.Where(p => p.HasWindow).ToList();
         var known = Accounts.Data.Windows;
-        int gone = known.RemoveAll(w => !open.Any(p => Same(w, p)));
-        if (Waiting is { } account)
+        Account? updating = null;
+        int changes = known.RemoveAll(w =>
         {
-            if (open.FirstOrDefault(p => p.StartedAt is not null && !_before.Contains((p.Pid, p.StartedAt)) && !known.Any(w => Same(w, p))) is { } mine)
+            var process = sight.Players.FirstOrDefault(p => Same(w, p.Process));
+            if (process.Process is null)
+            {
+                Windowless.Remove(w);
+                // It closed just after opening because it has to update: the same launch goes on when the installer is done.
+                if (now - w.StartedAt < JustOpened && Updaters.Any(name => Pc.Processes(name).Count > 0))
+                    updating = Accounts.Find(w.Account);
+                return true;
+            }
+            if (process.HasWindow)
+            {
+                Windowless.Remove(w);
+                return false;
+            }
+            Windowless.TryAdd(w, now);
+            return now - Windowless[w] > Blink && Windowless.Remove(w);
+        });
+        if (updating is not null && Waiting is null)
+            Wait(updating, now, open.Select(p => p.Process));
+        else if (Waiting is { } account && sight.Wait == _wait)
+        {
+            if (sight.Sure && open.Select(p => p.Process).FirstOrDefault(p => p.StartedAt is not null && !_before.Contains((p.Pid, p.StartedAt)) && !known.Any(w => Same(w, p))) is { } mine)
             {
                 known.Add(new KnownWindow(mine.Pid, mine.StartedAt!.Value, account.Id));
-                gone++;
+                account.LastOpened = DateTime.Now;
+                changes++;
                 Waiting = null;
             }
             else if (now > _until)
                 Waiting = null;
         }
-        if (gone > 0)
+        if (changes > 0)
             Accounts.Save();
-        return open.Select(p => new RobloxWindow(p, HandleOf(p.Pid), Accounts.Find(known.FirstOrDefault(w => Same(w, p))?.Account))).ToList();
+        return open.Select(p => new RobloxWindow(p.Process, p.Handle, Accounts.Find(known.FirstOrDefault(w => Same(w, p.Process))?.Account))).ToList();
     }
 
+    /// <summary>The next window that appears is this account's.</summary>
     public static void Expect(Account account, DateTime now)
     {
-        _before = Open().Select(p => (p.Pid, p.StartedAt)).ToHashSet();
-        (Waiting, _until) = (account, now + Patience);
-        account.LastOpened = DateTime.Now;
-        Accounts.Save();
+        var sight = See();
+        // One that stayed by the clock after its window closed may be the very one that opens the next game.
+        Accounts.Data.Windows.RemoveAll(w => sight.Players.Any(p => !p.HasWindow && Same(w, p.Process)));
+        Wait(account, now, sight.Players.Where(p => p.HasWindow).Select(p => p.Process));
+    }
+
+    private static void Wait(Account account, DateTime now, IEnumerable<ProcessEntry> open)
+    {
+        _before = open.Select(p => (p.Pid, p.StartedAt)).ToHashSet();
+        (Waiting, WaitingSince, _until) = (account, now, now + Patience);
+        _wait++;
     }
 
     public static void StopWaiting() => Waiting = null;
@@ -120,26 +167,38 @@ public static class RobloxWindows
 
     // ---- The windows -----------------------------------------------------------------------------
 
-    /// <summary>Like their X; what is still there after some seconds, without a window, is ended so its memory is free.</summary>
-    public static async Task CloseAsync(IReadOnlyList<RobloxWindow> windows, TimeSpan patience)
+    /// <summary>
+    /// Like their X; what is still there after some seconds, by the clock or not answering, is ended so its memory is free.
+    /// False when one of them wouldn't go.
+    /// </summary>
+    public static Task<bool> CloseAsync(IReadOnlyList<RobloxWindow> windows, TimeSpan patience) => Task.Run(async () =>
     {
         foreach (var window in windows)
             Pc.AskToClose(window.Process, hidden: false);
-        bool Left(RobloxWindow w) => Pc.Processes(Player).Any(p => p.Pid == w.Process.Pid && p.StartedAt == w.Process.StartedAt);
-        for (var clock = Stopwatch.StartNew(); clock.Elapsed < patience && windows.Any(Left); )
+        List<RobloxWindow> Left()
+        {
+            var open = Pc.Processes(Player);
+            return windows.Where(w => open.Any(p => p.Pid == w.Process.Pid && p.StartedAt == w.Process.StartedAt)).ToList();
+        }
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed < patience && Left().Count > 0; )
             await Task.Delay(200);
-        foreach (var window in windows.Where(Left))
+        foreach (var window in Left())
             if (!Pc.End(window.Process, out string? problem) && problem is not null)
                 Logger.Info("RobloxWindows::Close", problem);
-    }
+        for (int i = 0; i < 10 && Left().Count > 0; i++)
+            await Task.Delay(100);   // Ending takes a moment.
+        return Left().Count == 0;
+    });
 
     public static void Show(RobloxWindow window)
     {
-        if (window.Handle == IntPtr.Zero)
+        // Asked again: Roblox closes its first window and opens another while it starts.
+        var handle = HandleOf(window.Process.Pid);
+        if (handle == IntPtr.Zero)
             return;
-        if (IsIconic(window.Handle))
-            ShowWindow(window.Handle, Restore);
-        SetForegroundWindow(window.Handle);
+        if (IsIconic(handle))
+            ShowWindowAsync(handle, Restore);   // Without waiting for a game that isn't answering.
+        SetForegroundWindow(handle);
     }
 
     /// <summary>The place of each of <paramref name="count"/> windows: columns first, the last row stretched to fill.</summary>
@@ -158,31 +217,44 @@ public static class RobloxWindows
         return places;
     }
 
-    /// <summary>Side by side, on the main screen.</summary>
+    /// <summary>Side by side, on the main screen. Each window answers for itself, which may take a while: not for the interface's thread.</summary>
     public static void Arrange(IReadOnlyList<RobloxWindow> windows)
     {
-        var shown = windows.Where(w => w.Handle != IntPtr.Zero).ToList();
+        // One that isn't answering would hold the others up.
+        var shown = windows.Select(w => HandleOf(w.Process.Pid)).Where(h => h != IntPtr.Zero && !IsHungAppWindow(h)).ToList();
         var area = new Rect();
         if (shown.Count == 0 || !SystemParametersInfo(0x30, 0, ref area, 0))   // SPI_GETWORKAREA
             return;
         foreach (var (window, place) in shown.Zip(Tiles(shown.Count, area.Left, area.Top, area.Right - area.Left, area.Bottom - area.Top)))
         {
-            ShowWindow(window.Handle, Restore);   // Neither minimized nor maximized.
-            // Windows draws a border nobody sees around each window: without this there are gaps.
-            int l = 0, t = 0, r = 0, b = 0;
-            if (GetWindowRect(window.Handle, out var whole) && DwmGetWindowAttribute(window.Handle, 9, out var seen, Marshal.SizeOf<Rect>()) == 0)
-                (l, t, r, b) = (seen.Left - whole.Left, seen.Top - whole.Top, whole.Right - seen.Right, whole.Bottom - seen.Bottom);
-            SetWindowPos(window.Handle, IntPtr.Zero, place.X - l, place.Y - t, place.Width + l + r, place.Height + t + b, 0x4 | 0x10);   // NOZORDER | NOACTIVATE
+            ShowWindow(window, Restore);
+            if (IsZoomed(window))
+                ShowWindow(window, Restore);   // Minimized while it filled the screen: the first one only brought it back.
+            // In front of everything and right back among the others: what was over them, this app included, would hide them.
+            foreach (int over in new[] { -1, -2 })
+                SetWindowPos(window, over, 0, 0, 0, 0, 0x1 | 0x2 | 0x10);   // NOSIZE | NOMOVE | NOACTIVATE
+            // Twice: coming from a screen with another scale, Windows resizes it on the way.
+            for (int i = 0; i < 2; i++)
+            {
+                // Windows draws a border nobody sees around each window: without this there are gaps.
+                int l = 0, t = 0, r = 0, b = 0;
+                if (GetWindowRect(window, out var whole) && DwmGetWindowAttribute(window, 9, out Rect seen, Marshal.SizeOf<Rect>()) == 0)
+                    (l, t, r, b) = (seen.Left - whole.Left, seen.Top - whole.Top, whole.Right - seen.Right, whole.Bottom - seen.Bottom);
+                SetWindowPos(window, IntPtr.Zero, place.X - l, place.Y - t, place.Width + l + r, place.Height + t + b, 0x4 | 0x10);   // NOZORDER | NOACTIVATE
+            }
         }
     }
 
-    /// <summary>The inside of a window in screen pixels; null when it is minimized or gone.</summary>
+    /// <summary>The inside of a window in screen pixels; null when it is minimized, on another of Windows' desktops or gone.</summary>
     public static (int Left, int Top, int Right, int Bottom)? Inside(IntPtr window)
     {
         var corner = new Point();
-        return window != IntPtr.Zero && !IsIconic(window) && GetClientRect(window, out var rect) && ClientToScreen(window, ref corner) && rect.Right > 0
+        return window != IntPtr.Zero && !IsIconic(window) && !IsAway(window) && GetClientRect(window, out var rect) && ClientToScreen(window, ref corner) && rect.Right > 0
             ? (corner.X, corner.Y, corner.X + rect.Right, corner.Y + rect.Bottom) : null;
     }
+
+    /// <summary>Open but not drawn, as on another virtual desktop.</summary>
+    private static bool IsAway(IntPtr window) => DwmGetWindowAttribute(window, 14, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
 
     private static IntPtr MainWindowOf(int pid)
     {
@@ -220,8 +292,12 @@ public static class RobloxWindows
     [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref Point point);
     [DllImport("user32.dll")] private static extern int GetWindowThreadProcessId(IntPtr window, out int pid);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int how);
+    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int how);
+    [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr window);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] private static extern bool SystemParametersInfo(int what, int size, ref Rect value, int how);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out Rect value, int size);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
 }

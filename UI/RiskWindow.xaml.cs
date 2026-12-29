@@ -31,6 +31,7 @@ public partial class RiskWindow : Window
         Title = AppInfo.Name;
         Heading.Text = title;
         Points.ItemsSource = points;
+        MaxHeight = SystemParameters.WorkArea.Height;   // On a small screen the points scroll, and the tick stays in sight.
     }
 
     private void OnTick(object sender, RoutedEventArgs e) => Go.IsEnabled = Understood.IsChecked == true;
