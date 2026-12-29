@@ -1,5 +1,20 @@
 # Log de atualizações do Blox Contas
 
+## 1.0.2 — Varredura de bugs
+
+### Consertado
+
+- **A lista de contas tem uma cópia.** Se o arquivo se perder ou estragar, os apelidos e as notas voltam.
+- **As contas nunca se misturam,** nem em PCs configurados para guardar as páginas de todos os programas em um lugar só.
+- **A janela de entrada do Google ou da Apple** agora fecha junto com a conta, e remover a conta não fica pela metade.
+- **Nome certo na janela certa,** mesmo quando o Roblox demora para se atualizar.
+- **Abrir o programa de novo** traz a janela que já estava aberta.
+- **Apelido comprido** não empurra mais os botões para fora da janela.
+
+### Mais leve
+
+- Uma página minimizada usa bem menos memória, e a página do Roblox aparece mais cedo.
+
 ## 1.0.1 — Revisão geral
 
 ### Consertado

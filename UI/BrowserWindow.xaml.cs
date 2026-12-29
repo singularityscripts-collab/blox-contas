@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation.Peers;
+using System.Windows.Interop;
 using System.Windows.Media;
 using BloxCode.Core;
 using Microsoft.Web.WebView2.Core;
@@ -18,7 +20,7 @@ public partial class BrowserWindow : Window
     private readonly bool _isNew;
     /// <summary>One game is opened at a time, whichever page asked for it.</summary>
     private static bool _playing;
-    private bool _closed, _broken, _opening;
+    private bool _closed, _broken, _opening, _appeared;
 
     private BrowserWindow(Window owner, Account account, bool isNew)
     {
@@ -31,17 +33,22 @@ public partial class BrowserWindow : Window
         var screen = SystemParameters.WorkArea;
         (Width, Height) = (Math.Min(Width, screen.Width), Math.Min(Height, screen.Height));
         int step = Shown.Count % 6;   // One over the other exactly, they would look like a single one.
-        (Left, Top) = (Math.Clamp(owner.Left + 40 + 28 * step, screen.Left, screen.Right - Width), Math.Clamp(owner.Top + 30 + 28 * step, screen.Top, screen.Bottom - Height));
         Describe();
-        Loaded += async (_, _) => await StartAsync();
+        Loaded += async (_, _) =>
+        {
+            Place(owner, step);
+            await StartAsync();
+        };
         Watch.Arrived += OnArrived;
         Watch.Changed += OnChanged;
+        SizeChanged += (_, _) => Who.MaxWidth = Math.Max(60, ActualWidth - 410);   // A long nickname would push Back and Reload out of a narrow window.
         StateChanged += (_, _) =>
         {
             // As in the main window: maximized, it goes over the edges of the screen by the width of its border.
             bool maximized = WindowState == WindowState.Maximized;
             Root.Margin = new Thickness(maximized ? 7 : 0);
             MaximizeButton.Content = maximized ? "\uE923" : "\uE922";
+            SaveMemory();
         };
         Closed += (_, _) =>
         {
@@ -52,6 +59,33 @@ public partial class BrowserWindow : Window
             View.Dispose();
         };
     }
+
+    /// <summary>A little below and beside the app, on the screen where the app is.</summary>
+    private void Place(Window owner, int step)
+    {
+        IntPtr me = new WindowInteropHelper(this).Handle, app = new WindowInteropHelper(owner).Handle;
+        var screen = new Screen { Size = Marshal.SizeOf<Screen>() };
+        if (!GetMonitorInfo(MonitorFromWindow(app, 2), ref screen) || !GetWindowRect(app, out var beside))
+            return;
+        double scale = VisualTreeHelper.GetDpi(owner).DpiScaleX;
+        for (int i = 0; i < 2; i++)   // Twice: going to a screen with another scale, Windows resizes it on the way.
+        {
+            if (!GetWindowRect(me, out var now))
+                return;
+            var free = screen.Free;
+            int width = Math.Min(now.Right - now.Left, free.Right - free.Left), height = Math.Min(now.Bottom - now.Top, free.Bottom - free.Top);
+            int x = Math.Clamp(beside.Left + (int)((40 + 28 * step) * scale), free.Left, free.Right - width), y = Math.Clamp(beside.Top + (int)((30 + 28 * step) * scale), free.Top, free.Bottom - height);
+            SetWindowPos(me, IntPtr.Zero, x, y, width, height, 0x4 | 0x10);   // NOZORDER | NOACTIVATE
+        }
+    }
+
+    private struct Edges { public int Left, Top, Right, Bottom; }
+    private struct Screen { public int Size; public Edges Whole, Free; public int Flags; }
+
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr window, uint otherwise);
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")] private static extern bool GetMonitorInfo(IntPtr monitor, ref Screen screen);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Edges edges);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 
     /// <summary>Opens the account's window, or brings it forward.</summary>
     public static void Open(Window owner, Account account, bool isNew = false)
@@ -98,7 +132,12 @@ public partial class BrowserWindow : Window
             // Until the page draws, the browser is this colour: white, it would flash.
             if (Background is SolidColorBrush { Color: var c })
                 View.DefaultBackgroundColor = System.Drawing.Color.FromArgb(c.R, c.G, c.B);
+            // Somebody who makes programs may have this set for all of them: it would put every account in one folder, over the one asked for.
+            Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", null);
             var environment = await CoreWebView2Environment.CreateAsync(null, Accounts.FolderOf(_account), new CoreWebView2EnvironmentOptions { Language = L.IsPortuguese ? "pt-BR" : "en-US" });
+            // A rule of the PC's can do the same. Better no page than one signed in as another account.
+            if (!environment.UserDataFolder.Contains(_account.Id, StringComparison.OrdinalIgnoreCase))
+                throw new IOException(L.T("This PC is set to keep the pages of every program in one place, which would mix the accounts."));
             await View.EnsureCoreWebView2Async(environment);
             if (_closed)
                 return;
@@ -119,10 +158,7 @@ public partial class BrowserWindow : Window
             return;
         }
         var web = View.CoreWebView2;
-        var settings = web.Settings;
-        // Nothing of ours reaches the page, and the browser doesn't offer to keep passwords.
-        (settings.IsWebMessageEnabled, settings.AreHostObjectsAllowed, settings.AreDevToolsEnabled, settings.IsStatusBarEnabled) = (false, false, false, false);
-        (settings.IsPasswordAutosaveEnabled, settings.IsGeneralAutofillEnabled) = (false, false);
+        Protect(web);
         web.NavigationStarting += (_, e) =>
         {
             // The Play button's link comes through here too, before the browser asks about it below.
@@ -136,9 +172,13 @@ public partial class BrowserWindow : Window
         };
         web.NewWindowRequested += (_, e) =>
         {
-            if (RobloxSite.IsSignInElsewhere(e.Uri))
-                return;   // It answers to the page that opened it, so the browser makes that window itself, with its address on top.
             e.Handled = true;
+            if (RobloxSite.IsSignInElsewhere(e.Uri))
+            {
+                // It answers to the page that opened it, so it is a window of this same browser.
+                _ = SignInWindow.OpenAsync(this, web.Environment, e);
+                return;
+            }
             if (RobloxSite.IsRoblox(e.Uri))
                 web.Navigate(e.Uri);
             else if (RobloxSite.Secured(e.Uri) is { } safe)
@@ -155,19 +195,14 @@ public partial class BrowserWindow : Window
             if (!_playing && !_opening && !Address.Text.Contains("/login", StringComparison.OrdinalIgnoreCase))
                 Say(null);
         };
-        // The page is there to be used long before its last picture; the second is for when it doesn't load at all.
-        web.DOMContentLoaded += (_, _) => Appear();
+        // As in any browser, the page is seen while it arrives: hidden until its last piece, it would take some seconds more.
+        // The second is for when nothing comes.
+        web.ContentLoading += (_, _) => Appear();
         web.NavigationCompleted += (_, _) => Appear();
         web.ProcessFailed += (_, e) =>
         {
             var kind = e.ProcessFailedKind;
             Dispatcher.BeginInvoke(() => OnFailed(kind));
-        };
-        web.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
-        web.DownloadStarting += (_, e) =>
-        {
-            (e.Cancel, e.Handled) = (true, true);
-            Say(L.T("Nothing is downloaded from here. To install Roblox, use Blox Code or your own browser."));
         };
         web.LaunchingExternalUriScheme += (_, e) =>
         {
@@ -186,12 +221,47 @@ public partial class BrowserWindow : Window
             Say(L.T("Sign in on Roblox's page. The app doesn't see or keep your password."));
     }
 
+    /// <summary>What holds for every page of an account, Roblox's or not.</summary>
+    internal void Protect(CoreWebView2 web)
+    {
+        var settings = web.Settings;
+        // Nothing of ours reaches the page, and the browser doesn't offer to keep passwords.
+        (settings.IsWebMessageEnabled, settings.AreHostObjectsAllowed, settings.AreDevToolsEnabled, settings.IsStatusBarEnabled) = (false, false, false, false);
+        (settings.IsPasswordAutosaveEnabled, settings.IsGeneralAutofillEnabled) = (false, false);
+        web.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
+        web.DownloadStarting += (_, e) =>
+        {
+            (e.Cancel, e.Handled) = (true, true);
+            Say(L.T("Nothing is downloaded from here. To install Roblox, use Blox Code or your own browser."));
+        };
+    }
+
     private void Appear()
     {
-        if (_closed || _broken)
+        if (_closed || _broken || _appeared)
             return;
+        _appeared = true;
         Opening.Visibility = Visibility.Collapsed;
-        View.Visibility = Visibility.Visible;
+        SaveMemory();
+    }
+
+    /// <summary>
+    /// Minimized, or with the game loading, the page gives back the memory it isn't using. It goes on working: a sign-in
+    /// approved on the phone, or the game about to open, don't wait for the window to come back.
+    /// </summary>
+    private void SaveMemory()
+    {
+        if (_closed || _broken || !_appeared || View.CoreWebView2 is not { } web)
+            return;
+        bool away = WindowState == WindowState.Minimized;
+        if (away == View.IsVisible)
+        {
+            View.Visibility = away ? Visibility.Hidden : Visibility.Visible;
+            if (!away)   // Whoever was writing on the page goes on from there. Never from another window's front.
+                Dispatcher.BeginInvoke(() => { if (IsActive && !_closed) View.Focus(); }, System.Windows.Threading.DispatcherPriority.Input);
+        }
+        try { web.MemoryUsageTargetLevel = away || _opening ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal; }
+        catch (Exception ex) { Logger.Warn("BrowserWindow::SaveMemory", ex.Message); }   // It ended just now, or is too old for this.
     }
 
     /// <summary>The browser runs apart from the app, and can close by itself (little memory, for instance).</summary>
@@ -210,7 +280,7 @@ public partial class BrowserWindow : Window
         Say(L.T("The page stopped working. Click Reload to open it again."));
     }
 
-    private void Elsewhere(string address, bool asked)
+    internal void Elsewhere(string address, bool asked)
     {
         if (!asked || !RobloxSite.IsWebPage(address))
             return;
@@ -218,7 +288,7 @@ public partial class BrowserWindow : Window
         Say(L.T("That page isn't Roblox's, so it opened in your own browser."));
     }
 
-    private void Say(string? text)
+    internal void Say(string? text)
     {
         MessageText.Text = text ?? "";
         Message.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
@@ -323,6 +393,7 @@ public partial class BrowserWindow : Window
             RobloxWindows.StopWaiting();
         if (_closed)
             return;
+        SaveMemory();
         Say(result switch
         {
             LaunchResult.Started => L.F($"Opening Roblox as {_account.Nickname}…"),
@@ -350,6 +421,7 @@ public partial class BrowserWindow : Window
         if (!_opening || RobloxWindows.Waiting == _account)
             return;
         _opening = false;
+        SaveMemory();
         Say(L.T("Roblox didn't appear. To try again, click Play."));
     }
 
@@ -381,7 +453,7 @@ public partial class BrowserWindow : Window
         View.Dispose();
         Host.Children.Add(View = new Microsoft.Web.WebView2.Wpf.WebView2 { Visibility = Visibility.Hidden });
         Opening.Visibility = Visibility.Visible;
-        _broken = false;
+        _broken = _appeared = false;
         Say(null);
         await StartAsync();
     }

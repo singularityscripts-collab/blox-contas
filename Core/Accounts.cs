@@ -32,6 +32,8 @@ public static class Accounts
     public static readonly string[] Colours = { "#C2410C", "#B4235A", "#7C3AED", "#1D4ED8", "#0E7490", "#15803D", "#7A5C00", "#475569" };
 
     private static string File => Path.Combine(Paths.StateDir, "Contas.json");
+    /// <summary>The same list again: only it has the nicknames and notes, which nothing else on the PC could give back.</summary>
+    private static string Copy => File + ".bak";
     private static string Folders => Path.Combine(Paths.Base, "Accounts");
 
     public static ContasData Data { get; private set; } = new();
@@ -45,8 +47,18 @@ public static class Accounts
 
     public static void Load()
     {
-        Locked = !CanRead();
-        Data = Locked ? new() : Store.Read<ContasData>(File);
+        (Data, var how) = Store.TryRead<ContasData>(File);
+        if (how is Reading.Missing or Reading.Damaged)
+        {
+            (var copy, how) = Store.TryRead<ContasData>(Copy, keepDamaged: false);
+            if (how == Reading.Fine)
+            {
+                Logger.Warn("Accounts::Load", "The list was lost or damaged: its copy is used");
+                // Something went wrong here: the warning is read again, and several at once waits to be turned on again.
+                (Data, copy.UnderstoodAt, copy.Several) = (copy, null, false);
+            }
+        }
+        Locked = how == Reading.Held;
         var seen = new HashSet<string>();
         Data.Accounts = (Data.Accounts ?? new()).Where(a => a is not null && IsId(a.Id) && seen.Add(a.Id)).ToList();
         foreach (var account in Data.Accounts)
@@ -55,22 +67,13 @@ public static class Accounts
         Data.Removed = (Data.Removed ?? new()).Where(id => IsId(id) && !seen.Contains(id)).Distinct().ToList();
     }
 
-    private static bool CanRead()
+    public static bool Save()
     {
-        for (int i = 0; i < 10; i++)
-        {
-            try
-            {
-                using var file = new FileStream(File, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                return true;
-            }
-            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return true; }   // The first time.
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Thread.Sleep(150); }   // An antivirus or a backup passing by.
-        }
-        return false;
+        Saved = !Locked && Store.Write(File, Data);
+        if (Saved)
+            Store.Write(Copy, Data);
+        return Saved;
     }
-
-    public static bool Save() => Saved = !Locked && Store.Write(File, Data);
 
     /// <summary>It names a folder, so nothing but what we make ourselves.</summary>
     private static bool IsId(string? id) => id is { Length: 32 } && id.All(char.IsAsciiHexDigitLower);

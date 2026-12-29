@@ -65,7 +65,7 @@ public static class RobloxWindows
             {
                 Windowless.Remove(w);
                 // It closed just after opening because it has to update: the same launch goes on when the installer is done.
-                if (now - w.StartedAt < JustOpened && Updaters.Any(name => Pc.Processes(name).Count > 0))
+                if (now - w.StartedAt < JustOpened && IsUpdating())
                     updating = Accounts.Find(w.Account);
                 return true;
             }
@@ -88,13 +88,15 @@ public static class RobloxWindows
                 changes++;
                 Waiting = null;
             }
-            else if (now > _until)
+            else if (now > _until && !IsUpdating())
                 Waiting = null;
         }
         if (changes > 0)
             Accounts.Save();
         return open.Select(p => new RobloxWindow(p.Process, p.Handle, Accounts.Find(known.FirstOrDefault(w => Same(w, p.Process))?.Account))).ToList();
     }
+
+    private static bool IsUpdating() => Updaters.Any(name => Pc.Processes(name).Count > 0);
 
     /// <summary>The next window that appears is this account's.</summary>
     public static void Expect(Account account, DateTime now)
@@ -160,7 +162,8 @@ public static class RobloxWindows
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
         {
-            Logger.Warn("RobloxWindows::Launch", ex.Message);   // The link itself, which signs in, is never in the message.
+            // Only its number: the message repeats what was to be opened, and that link signs in.
+            Logger.Warn("RobloxWindows::Launch", $"{ex.GetType().Name} {(ex as System.ComponentModel.Win32Exception)?.NativeErrorCode ?? ex.HResult}");
             return LaunchResult.Failed;
         }
     }

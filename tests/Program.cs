@@ -44,7 +44,7 @@ FakePc Pc()
     RobloxWindows.HandleOf = pid => pid;
     RobloxWindows.StopWaiting();
     Directory.CreateDirectory(Paths.StateDir);
-    File.Delete(file); File.Delete(file + ".damaged");
+    File.Delete(file); File.Delete(file + ".damaged"); File.Delete(file + ".bak");
     Accounts.Load();
     return pc;
 }
@@ -75,6 +75,7 @@ await Check("A1", "lista: guarda, corta textos, sobrevive a arquivo estragado e 
     foreach (string text in new[] { "", "{", "null", "{\"Accounts\":null,\"Windows\":[null]}", "{\"Accounts\":[null,{\"Id\":\"..\\\\..\\\\x\",\"Nickname\":\"bad\"},{\"Id\":null}]}" })
     {
         File.WriteAllText(file, text);
+        File.Delete(file + ".bak");
         Accounts.Load();
         Same(Accounts.All.Count, 0, text);
     }
@@ -215,6 +216,7 @@ await Check("A3", "lista perdida ou estragada: o aviso volta, as entradas ficam 
         string signIn = Path.Combine(Accounts.FolderOf(a), "EBWebView");
         Directory.CreateDirectory(signIn);
         if (text is null) File.Delete(file); else File.WriteAllText(file, text);
+        File.Delete(file + ".bak");
         Accounts.Load();
         // What the first window does: the person reads the warning again, and that is saved.
         Accounts.Data.UnderstoodAt = DateTime.Now;
@@ -222,6 +224,7 @@ await Check("A3", "lista perdida ou estragada: o aviso volta, as entradas ficam 
         await Accounts.DeleteLeftOversAsync();
         File.Delete(file + ".damaged");
         Accounts.Load();
+        Same(Accounts.All.Count, 0, "from nowhere");
         await Accounts.DeleteLeftOversAsync();
         Expect(Directory.Exists(signIn), "signed out after " + (text ?? "a lost list"));
         Same(Accounts.BringBack(), 1, "back on the list");
@@ -232,6 +235,73 @@ await Check("A3", "lista perdida ou estragada: o aviso volta, as entradas ficam 
         Directory.CreateDirectory(folders);
         Directory.Delete(folders, true);
     }
+    await Task.CompletedTask;
+});
+await Check("A5", "lista perdida ou estragada: a cópia devolve nomes, notas e contas removidas, e o aviso volta", async () =>
+{
+    foreach (string? text in new[] { null, "{broken", "null", "\0\0\0\0", "[]" })
+    {
+        Pc();
+        Accounts.Data.UnderstoodAt = DateTime.Now;
+        Accounts.Data.Several = true;
+        Account a = Accounts.Add("Principal", "nota", 3), b = Accounts.Add("Trocas", "", 5);
+        Directory.CreateDirectory(Path.Combine(Accounts.FolderOf(a), "EBWebView"));
+        if (text is null) File.Delete(file); else File.WriteAllText(file, text);
+        Accounts.Load();
+        Expect(Accounts.All is [{ Nickname: "Principal", Note: "nota", Colour: 3 }, { Nickname: "Trocas" }] && Accounts.BringBack() == 0, "names lost: " + text);
+        Expect(Accounts.Data is { UnderstoodAt: null, Several: false }, "the warning didn't come back");
+        await Accounts.RemoveAsync(Accounts.All[1]);
+        File.Delete(file);
+        Accounts.Load();
+        Expect(Accounts.All is [{ Nickname: "Principal" }] && !File.ReadAllText(file + ".bak").Contains("Trocas"), "a removed one stays in the copy");
+        // The copy is there but can't be read: not an empty list.
+        using (new FileStream(file + ".bak", FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Accounts.Load();
+            Expect(Accounts.Locked && !Accounts.Save(), "taken for empty");
+        }
+        Accounts.Load();
+        Expect(!Accounts.Locked && Accounts.All.Count == 1, "after it is free");
+        Directory.Delete(folders, true);
+    }
+});
+await Check("A6", "arquivo aberto por outro programa: a lista é lida mesmo assim, e a gravação espera um instante", async () =>
+{
+    Pc();
+    Accounts.Add("a", "", 0);
+    // Open to write, but letting others read, as a backup or an editor does.
+    using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+    {
+        Accounts.Load();
+        Expect(!Accounts.Locked && Accounts.All.Count == 1, $"locked {Accounts.Locked}, {Accounts.All.Count} accounts");
+    }
+    var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+    var free = Task.Run(async () => { await Task.Delay(120); held.Dispose(); });
+    Accounts.Add("b", "", 1);
+    Expect(Accounts.Saved && File.ReadAllText(file).Contains("\"b\""), "not saved");
+    await free;
+    // The settings that couldn't be read are never written over by those the app comes with.
+    Directory.CreateDirectory(Paths.Config);
+    File.WriteAllText(Paths.SettingsFile, "{\"Style\":\"Fase\"}");
+    using (new FileStream(Paths.SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None))
+        Store.Load();
+    Expect(Store.SettingsHeld, "settings");
+    Store.Load();
+    Expect(!Store.SettingsHeld && Store.Settings.Style == AppStyle.Fase, "settings after");
+    File.Delete(Paths.SettingsFile);
+    Store.Load();
+});
+await Check("W10", "o Roblox demora para baixar a atualização: enquanto o instalador trabalha, a espera continua", async () =>
+{
+    var pc = Pc();
+    var a = Accounts.Add("a", "", 0);
+    RobloxWindows.Expect(a, now);
+    var installer = pc.Start("RobloxPlayerInstaller", now.AddSeconds(5), window: true);
+    RobloxWindows.Look(now.AddMinutes(9));
+    Same(RobloxWindows.Waiting, a, "gave up while it was updating");
+    pc.Running.Remove(installer);
+    pc.Start("RobloxPlayerBeta", now.AddMinutes(10), window: true);
+    Same(RobloxWindows.Look(now.AddMinutes(10))[0].Account, a, "after a slow update");
     await Task.CompletedTask;
 });
 await Check("W5", "o jogo fica um instante sem janela (a de abertura fecha antes da outra) e continua da mesma conta", async () =>
@@ -344,6 +414,7 @@ void Live()
     Environment.SetEnvironmentVariable("CONTAS_ASKED", asked);
     Environment.SetEnvironmentVariable("CONTAS_ROLE", "launcher");
     Environment.SetEnvironmentVariable("CONTAS_FAKE", fake);
+    Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", Path.Combine(sandbox, "todas-juntas"));   // The accounts must stay apart all the same.
     Directory.CreateDirectory(Paths.Config); Directory.CreateDirectory(Paths.StateDir);
     File.WriteAllText(Paths.SettingsFile, "{\"Theme\":\"Light\",\"Style\":\"Manual\",\"Language\":\"Portuguese\",\"Animations\":false}");
     File.WriteAllText(file, $"{{\"UnderstoodAt\":\"2026-12-28T00:00:00\",\"Several\":true,\"Accounts\":[{{\"Id\":\"{new string('a', 32)}\",\"Nickname\":\"Principal\",\"Colour\":3}},{{\"Id\":\"{new string('b', 32)}\",\"Nickname\":\"Trocas\",\"Colour\":5,\"Note\":\"só para trocar itens\"}}]}}");
@@ -389,9 +460,11 @@ void Live()
             var browser = app.Windows.OfType<BrowserWindow>().Single();
             var view = (Microsoft.Web.WebView2.Wpf.WebView2)browser.FindName("View");
             await Until("Roblox's page", () => view.IsVisible && view.CoreWebView2 is not null && RobloxSite.IsRoblox(view.CoreWebView2.Source), 90);
+            // It is seen while it arrives; what this test does to it needs the whole of it.
+            for (int i = 0; i < 150 && await view.CoreWebView2.ExecuteScriptAsync("document.readyState") != "\"complete\""; i++) await Task.Delay(200);
+            await Task.Delay(3000);   // Its own scripts still make parts of the page again.
             if (count == 1)
             {
-                await Task.Delay(3000);
                 Console.WriteLine("      página: " + view.CoreWebView2.Source);
                 Shot("contas-login", new System.Windows.Interop.WindowInteropHelper(browser).Handle);
                 // Somewhere else: nothing happens.
@@ -421,6 +494,10 @@ void Live()
                     + $"document.getElementById('jogar').onclick = () => setTimeout(() => {{ {link} }}, 1200)");
                 foreach (string what in new[] { "mousePressed", "mouseReleased" })
                     await view.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", $"{{\"type\":\"{what}\",\"x\":60,\"y\":60,\"button\":\"left\",\"clickCount\":1}}");
+                // Minimized at once, the page rests, but the game opens all the same.
+                browser.WindowState = System.Windows.WindowState.Minimized;
+                await Task.Delay(300);
+                Expect(!view.IsVisible && view.CoreWebView2.MemoryUsageTargetLevel == Microsoft.Web.WebView2.Core.CoreWebView2MemoryUsageTargetLevel.Low, "it doesn't rest while minimized");
                 await Task.Delay(1700);
                 Expect(!app.Windows.OfType<MessageDialog>().Any(), "asked after a real click");
             }
@@ -439,6 +516,7 @@ void Live()
         await Task.Delay(1500);
         var tags = app.Windows.OfType<NameTag>().ToList();
         Same(tags.Count, 2, "names");
+        Same(FindWindow(null, AppInfo.Name), new System.Windows.Interop.WindowInteropHelper(main).Handle, "what a second copy brings forward");
         var places = Watch.Windows.Select(w => RobloxWindows.Inside(w.Handle)!.Value).ToList();
         Expect(Math.Abs(places[0].Right - places[1].Left) < 30 && places[0].Top == places[1].Top, $"not side by side: {places[0]} {places[1]}");
         foreach (var place in places)
@@ -485,12 +563,27 @@ void Live()
         last.WindowState = System.Windows.WindowState.Maximized;
         await Task.Delay(1500);
         Shot("contas-cheia", new System.Windows.Interop.WindowInteropHelper(last).Handle);
+        last.WindowState = System.Windows.WindowState.Minimized;
+        await Task.Delay(500);
+        last.WindowState = System.Windows.WindowState.Normal;
+        await Until("the page back from the taskbar", () => Now().IsVisible && Now().CoreWebView2.MemoryUsageTargetLevel == Microsoft.Web.WebView2.Core.CoreWebView2MemoryUsageTargetLevel.Normal, 10);
+        // Google's sign-in: a window of the app's, known to the page, that goes away with it.
+        await Now().CoreWebView2.ExecuteScriptAsync("window.entrada = window.open('https://accounts.google.com/', '_blank', 'width=500,height=600')");
+        await Until("Google's page", () => app.Windows.OfType<SignInWindow>().SingleOrDefault()?.Title == Accounts.All[0].Nickname
+            && ((System.Windows.Controls.TextBlock)app.Windows.OfType<SignInWindow>().Single().FindName("Address")).Text.StartsWith("accounts.google.com/"), 60);
+        await Task.Delay(2500);
+        var google = app.Windows.OfType<SignInWindow>().Single();
+        Shot("contas-google", new System.Windows.Interop.WindowInteropHelper(google).Handle);
+        Same(await Now().CoreWebView2.ExecuteScriptAsync("window.entrada !== null && !window.entrada.closed"), "true", "the page lost the window it opened");
         BrowserWindow.CloseFor(Accounts.All[0]);
+        Expect(!app.Windows.OfType<SignInWindow>().Any(), "Google's page stays after the account's");
         Expect(await Accounts.RemoveAsync(Accounts.All[0]), "the browser still holds the folder");
+        Expect(!Directory.Exists(Path.Combine(sandbox, "todas-juntas")), "the accounts were put together");
     }
 }
 
 [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr dc, uint how);
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr FindWindow(string? kind, string title);
 [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr WindowFromPoint(long point);
 [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint which);
 [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr window, out int pid);

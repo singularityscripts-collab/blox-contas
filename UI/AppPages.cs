@@ -47,6 +47,11 @@ public static class AppPages
             Logger.Info("AppPages::Handle", $"{count} account(s) back on the list from their sign-ins");
         _ = Accounts.DeleteLeftOversAsync();
         Watch.Start();
+        System.Windows.Application.Current.Exit += (_, _) =>
+        {
+            if (!Accounts.Saved)   // The disk may have room by now.
+                Accounts.Save();
+        };
         return true;
     }
 

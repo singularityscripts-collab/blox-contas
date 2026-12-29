@@ -15,11 +15,11 @@
                 <Button Style="{StaticResource Button.CaptionClose}" Content="&#xE8BB;" AutomationProperties.Name="Close" Click="OnClose" />
             </StackPanel>
             <ContentControl x:Name="Badge" DockPanel.Dock="Left" Margin="14,0,0,0" VerticalAlignment="Center" Focusable="False" />
-            <TextBlock x:Name="Who" DockPanel.Dock="Left" Style="{StaticResource Text.H2}" Margin="10,0,16,0" VerticalAlignment="Center" />
+            <TextBlock x:Name="Who" DockPanel.Dock="Left" Style="{StaticResource Text.H2}" Margin="10,0,16,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             <Button DockPanel.Dock="Left" Style="{StaticResource Button.Ghost}" Content="Back" Click="OnBack" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True" />
             <Button DockPanel.Dock="Left" Style="{StaticResource Button.Ghost}" Content="Reload" Click="OnReload" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True" />
             <!-- The page's real address, from the browser itself. -->
-            <TextBlock x:Name="Address" Style="{StaticResource Text.Muted}" Margin="8,0,12,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            <TextBlock x:Name="Address" Style="{StaticResource Text.Muted}" TextWrapping="NoWrap" Margin="8,0,12,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
         </DockPanel>
         <Border x:Name="Message" DockPanel.Dock="Top" Background="{DynamicResource Brush.AccentSoft}" Padding="16,10" Visibility="Collapsed">
             <TextBlock x:Name="MessageText" AutomationProperties.LiveSetting="Assertive" Style="{StaticResource Text.Body}" TextWrapping="Wrap" />
