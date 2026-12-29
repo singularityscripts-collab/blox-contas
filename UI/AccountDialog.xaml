@@ -6,6 +6,30 @@
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="0" GlassFrameThickness="0,0,0,1" ResizeBorderThickness="0" UseAeroCaptionButtons="False" />
     </WindowChrome.WindowChrome>
+    <Window.Resources>
+        <!-- A colour of the badge: the chosen one has a ring, which shows whatever the colour is -->
+        <Style x:Key="Colour" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{DynamicResource Focus.Ring}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <ui:StyleBox x:Name="Ring" Width="36" Height="36" Background="Transparent" BorderThickness="2.5" Padding="6">
+                            <ContentPresenter />
+                        </ui:StyleBox>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Brush.Text}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
     <StackPanel>
         <ui:DialogBar />
         <StackPanel Margin="28,16,28,24">
@@ -14,7 +38,7 @@
             <TextBox x:Name="Nickname" Style="{StaticResource Input}" AutomationProperties.Name="Nickname" TextChanged="OnText" />
             <TextBlock Text="Only you see it. It doesn't have to be the name on Roblox." Style="{StaticResource Text.Muted}" Margin="0,4,0,0" TextWrapping="Wrap" />
             <TextBlock Text="Colour" Style="{StaticResource Text.H2}" Margin="0,16,0,6" />
-            <ui:Flow x:Name="Colours" Gap="8" />
+            <ui:Flow x:Name="Colours" Gap="4" Margin="-4,0,0,0" />
             <TextBlock Text="Note" Style="{StaticResource Text.H2}" Margin="0,16,0,6" />
             <TextBox x:Name="Note" Style="{StaticResource Input}" AutomationProperties.Name="Note" />
             <TextBlock Text="Never write a password here." Style="{StaticResource Text.Muted}" Margin="0,4,0,0" TextWrapping="Wrap" />

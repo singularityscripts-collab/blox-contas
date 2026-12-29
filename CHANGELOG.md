@@ -1,5 +1,19 @@
 # Log de atualizações do Blox Contas
 
+## 1.1.0 — Mais seguro e mais claro
+
+### Consertado
+
+- **O programa abre** mesmo se a pasta das contas estiver em um disco desligado.
+- **Estilo e idioma** não voltam mais ao padrão quando um antivírus segura o arquivo de configurações.
+
+### Interface
+
+- **"Jogando agora"** aparece em verde, e "Abrindo o Roblox…" em amarelo.
+- **Cor da conta:** dá para ver qual você escolheu.
+- **Várias contas:** o risco de banimento tem cor de aviso.
+- **Sem nenhuma conta,** a página diz o que fazer.
+
 ## 1.0.2 — Varredura de bugs
 
 ### Consertado

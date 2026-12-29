@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using BloxCode.Core;
 
 namespace BloxCode.UI.Pages;
@@ -34,13 +35,23 @@ public partial class AccountsPage : UserControl
                 open is not null ? Ui.Button(L.T("Go to the game"), "Button.Primary", () => RobloxWindows.Show(open), L.F($"Go to {account.Nickname}'s game"))
                     : Ui.Button(L.T("Open"), "Button.Primary", () => BrowserWindow.Open(_window, account), L.F($"Open {account.Nickname}")),
                 Ui.Button(L.T("Edit"), "Button.Ghost", () => Edit(account), L.F($"Edit {account.Nickname}")));
+            // What is happening now stands out from the note after it.
+            if ((open is not null || RobloxWindows.Waiting == account) && ((StackPanel)line.Children[1]).Children[1] is TextBlock words)
+            {
+                words.Text = "";
+                var now = new Run(state) { FontWeight = Ui.Strong };
+                now.SetResourceReference(TextElement.ForegroundProperty, open is not null ? "Brush.Success" : "Brush.Warning");
+                words.Inlines.Add(now);
+                if (account.Note.Length > 0)
+                    words.Inlines.Add(new Run($"  ·  {account.Note}"));
+            }
             var badge = Swatch.Make(account);
             badge.Margin = new Thickness(0, 0, 14, 0);
             DockPanel.SetDock(badge, Dock.Left);
             line.Children.Insert(0, badge);
             List.Children.Add(line);
         }
-        Main.Description = Accounts.All.Count == 0 ? L.T("None yet. Add the first one: give it a nickname and sign in on Roblox's page.") : "";
+        Empty.Visibility = Accounts.All.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         AddButton.IsEnabled = Accounts.All.Count < Accounts.Most;
         WaitingRow.Visibility = RobloxWindows.Waiting is null ? Visibility.Collapsed : Visibility.Visible;
         if (RobloxWindows.Waiting is { } waiting)

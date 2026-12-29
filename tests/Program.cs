@@ -291,6 +291,27 @@ await Check("A6", "arquivo aberto por outro programa: a lista é lida mesmo assi
     File.Delete(Paths.SettingsFile);
     Store.Load();
 });
+await Check("A7", "pasta das entradas num disco que não está ligado: o programa abre; ajuste mexido sem ler o arquivo não apaga os outros", async () =>
+{
+    Pc();
+    if (Directory.Exists(folders)) Directory.Delete(folders, true);
+    // Moved to another drive by the person, with a link left in its place.
+    string away = Path.Combine(sandbox, "away");
+    Directory.CreateDirectory(away);
+    using (var p = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{folders}\" \"{away}\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!) p.WaitForExit();
+    Directory.Delete(away);
+    try { Same(Accounts.BringBack(), 0, "from nowhere"); }
+    finally { Directory.Delete(folders); }
+
+    File.WriteAllText(Paths.SettingsFile, "{\"Style\":\"Fase\",\"Language\":\"Portuguese\"}");
+    using (new FileStream(Paths.SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None))
+        Store.Load();
+    Store.Settings.Animations = false;   // A switch of the settings page, which saves at once.
+    Expect(!Store.SaveSettings() && File.ReadAllText(Paths.SettingsFile).Contains("Fase"), "the look and the language were written over");
+    File.Delete(Paths.SettingsFile);
+    Store.Load();
+    await Task.CompletedTask;
+});
 await Check("W10", "o Roblox demora para baixar a atualização: enquanto o instalador trabalha, a espera continua", async () =>
 {
     var pc = Pc();

@@ -30,9 +30,9 @@ public partial class AccountDialog : Window
             int colour = i;
             var choice = new RadioButton
             {
-                GroupName = "colour", IsChecked = i == Colour, Padding = new Thickness(6),
-                Content = new Border { Width = 20, Height = 20, Background = Swatch.Of(i) }, ToolTip = L.T(ColourNames[i]),
-            }.Styled("Segment");
+                GroupName = "colour", IsChecked = i == Colour, Style = (Style)Resources["Colour"],
+                Content = new StyleBox { Background = Swatch.Of(i) }, ToolTip = L.T(ColourNames[i]),
+            };
             System.Windows.Automation.AutomationProperties.SetName(choice, L.T(ColourNames[i]));
             choice.Checked += (_, _) => Colour = colour;
             Colours.Children.Add(choice);

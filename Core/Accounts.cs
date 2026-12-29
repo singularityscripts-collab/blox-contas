@@ -158,8 +158,15 @@ public static class Accounts
         if (Locked || !Directory.Exists(Folders))
             return 0;
         int count = 0;
+        DirectoryInfo[] folders;
+        try { folders = new DirectoryInfo(Folders).GetDirectories(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)   // Moved to a drive that isn't here now, for instance.
+        {
+            Logger.Warn("Accounts::BringBack", ex.Message);
+            return 0;
+        }
         // EBWebView is what the browser makes: without it nobody ever signed in there.
-        foreach (var folder in new DirectoryInfo(Folders).GetDirectories().OrderBy(f => f.CreationTimeUtc))
+        foreach (var folder in folders.OrderBy(f => f.CreationTimeUtc))
             if (IsId(folder.Name) && Find(folder.Name) is null && !Data.Removed.Contains(folder.Name) && Directory.Exists(Path.Combine(folder.FullName, "EBWebView")))
             {
                 var account = new Account { Id = folder.Name, Nickname = L.F($"Account {Data.Accounts.Count + 1}"), Note = L.T("The list lost its name. Open it to see whose it is."), Colour = NextColour() };

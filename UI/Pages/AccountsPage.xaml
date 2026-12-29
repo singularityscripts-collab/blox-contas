@@ -4,16 +4,21 @@
              xmlns:ui="clr-namespace:BloxCode.UI">
     <ScrollViewer x:Name="Scroller" Style="{StaticResource Page.Scroll}">
         <ui:PagePanel Margin="{StaticResource Page.End}">
-            <ui:PageBand Title="Accounts" Description="Each one signed in at its own place, without mixing." />
+            <ui:PageBand Title="Accounts" Description="Each one is kept apart from the others." />
             <ui:Section x:Name="Main" Title="Your accounts">
                 <ui:Section.Actions>
                     <Button x:Name="AddButton" Style="{StaticResource Button.Main}" Content="Add account" Click="OnAdd" />
                 </ui:Section.Actions>
                 <StackPanel>
                     <DockPanel x:Name="WaitingRow" Margin="0,10,0,0" Visibility="Collapsed">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Ghost}" Content="Stop waiting" Click="OnStopWaiting" />
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Ghost}" Margin="0,0,-16,0" Content="Stop waiting" Click="OnStopWaiting" />
                         <TextBlock x:Name="WaitingText" Style="{StaticResource Text.Body}" VerticalAlignment="Center" TextWrapping="Wrap" />
                     </DockPanel>
+                    <StackPanel x:Name="Empty" Margin="0,20,0,0" HorizontalAlignment="Center" Visibility="Collapsed">
+                        <ui:BitStand Unit="5" OnlyModel="True" HorizontalAlignment="Center" Margin="0,0,0,12" />
+                        <TextBlock Text="No account yet" Style="{StaticResource Text.H2}" HorizontalAlignment="Center" />
+                        <TextBlock Text="Click Add account, give it a nickname and sign in on Roblox's page." Style="{StaticResource Text.Muted}" TextAlignment="Center" Margin="0,2,0,0" />
+                    </StackPanel>
                     <StackPanel x:Name="List" Margin="0,8,0,0" />
                 </StackPanel>
             </ui:Section>

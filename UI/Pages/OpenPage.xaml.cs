@@ -16,8 +16,8 @@ public partial class OpenPage : UserControl
         Localizer.Apply(this);
         (Several.IsChecked, Tags.IsChecked) = (Accounts.Data.Several, Accounts.Data.NameTags);
         int limit = RobloxWindows.Limit(RobloxWindows.Memory().Total);
-        SeveralRow.Description = limit == 1 ? L.T("Against Roblox's rules: it may ban the accounts. This PC has memory for only one at a time.")
-            : L.F($"Against Roblox's rules: it may ban the accounts. This PC has memory for {limit} at most.");
+        SeveralRow.Description = limit == 1 ? L.T("This PC has memory for only one at a time.") : L.F($"This PC has memory for {limit} at most.");
+        SeveralRow.Status(L.T("Against Roblox's rules: it may ban the accounts."), "Brush.Warning");
         _ready = true;
         Show();
         Loaded += (_, _) =>
@@ -45,7 +45,7 @@ public partial class OpenPage : UserControl
             line.Children.Insert(0, badge);
             List.Children.Add(line);
         }
-        Main.Description = Watch.Windows.Count == 0 ? L.T("No Roblox open.") : "";
+        Main.Description = Watch.Windows.Count == 0 ? L.T("No Roblox open. Open an account and join a game: its window shows up here.") : "";
         ArrangeButton.IsEnabled = Watch.Windows.Count > 1;
         CloseAllButton.IsEnabled = Watch.Windows.Count > 0;
         _window.RefreshStatus();
