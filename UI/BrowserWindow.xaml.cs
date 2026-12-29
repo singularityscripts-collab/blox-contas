@@ -41,6 +41,7 @@ public partial class BrowserWindow : Window
         };
         Watch.Arrived += OnArrived;
         Watch.Changed += OnChanged;
+        Watch.Refused += OnRefused;
         SizeChanged += (_, _) => Who.MaxWidth = Math.Max(60, ActualWidth - 410);   // A long nickname would push Back and Reload out of a narrow window.
         StateChanged += (_, _) =>
         {
@@ -55,6 +56,7 @@ public partial class BrowserWindow : Window
             _closed = true;
             Watch.Arrived -= OnArrived;
             Watch.Changed -= OnChanged;
+            Watch.Refused -= OnRefused;
             Shown.Remove(account.Id);
             View.Dispose();
         };
@@ -193,7 +195,7 @@ public partial class BrowserWindow : Window
             Address.Text = Uri.TryCreate(web.Source, UriKind.Absolute, out var at) ? at.Host + at.AbsolutePath : "";
             // What was said about the page before; how to sign in stays while that is what the page is for.
             if (!_playing && !_opening && !Address.Text.Contains("/login", StringComparison.OrdinalIgnoreCase))
-                Say(null);
+                Say(at?.AbsolutePath == "/home" ? L.F($"Choose a game and click Play on its page. Roblox opens as {_account.Nickname}.") : null);
         };
         // As in any browser, the page is seen while it arrives: hidden until its last piece, it would take some seconds more.
         // The second is for when nothing comes.
@@ -336,6 +338,16 @@ public partial class BrowserWindow : Window
                 return;
         }
 
+        // A box with an error isn't a game: it goes away without asking.
+        var errors = Watch.Windows.Where(w => w.Notice is not null && w.Account is not null).ToList();
+        if (errors.Count > 0)
+        {
+            await RobloxWindows.CloseAsync(errors, TimeSpan.FromSeconds(3));
+            await Watch.LookAsync();
+            if (Gone)
+                return;
+        }
+
         int limit = RobloxWindows.Limit(RobloxWindows.Memory().Total);
         bool together = Accounts.Data.Several && limit > 1;
         var open = Watch.Windows;
@@ -423,6 +435,20 @@ public partial class BrowserWindow : Window
         _opening = false;
         SaveMemory();
         Say(L.T("Roblox didn't appear. To try again, click Play."));
+    }
+
+    /// <summary>Roblox opened and gave an error. The page stays, with what can be done about it.</summary>
+    private void OnRefused(Account account, string notice)
+    {
+        if (account != _account)
+            return;
+        _opening = false;
+        SaveMemory();
+        Say(notice.Contains("403")
+            ? L.F($"Roblox refused {_account.Nickname}'s sign-in (error 403). Click Play again. If it goes on, see if Roblox's site has a notice for this account, and if another program changed the Roblox on this PC.")
+            : L.F($"Roblox didn't open the game. It says: {notice}"));
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
     }
 
     /// <summary>The game is on the screen: this page would only use memory it needs.</summary>

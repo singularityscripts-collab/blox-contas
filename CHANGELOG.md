@@ -1,5 +1,20 @@
 # Log de atualizações do Blox Contas
 
+## 1.1.1 — O aviso de erro não é mais confundido com o jogo
+
+### Consertado
+
+- **Quando o Roblox recusa a conta** (erro 403, por exemplo), o programa diz o que aconteceu e a página da conta continua
+  aberta. Antes ele achava que o aviso de erro era o jogo e marcava "Jogando agora".
+- **O jogo abre pelo Blox Code** quando ele está instalado. Antes abria o Roblox que estivesse registrado no Windows, que
+  podia ser uma cópia mexida por outro programa.
+- **Nome em cima da janela:** não aparece mais no aviso de erro, some enquanto você arrasta a janela, ficou menor e só
+  aparece com dois jogos ou mais abertos.
+
+### Interface
+
+- O botão da conta agora diz **"Escolher jogo"**, porque é isso que ele abre: a página do Roblox com a conta dentro.
+
 ## 1.1.0 — Mais seguro e mais claro
 
 ### Consertado

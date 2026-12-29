@@ -3,10 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         SizeToContent="WidthAndHeight" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" ShowInTaskbar="False" ShowActivated="False" IsHitTestVisible="False" Focusable="False"
-        FontFamily="{StaticResource Font.Sans}" FontWeight="SemiBold" FontSize="13" TextOptions.TextFormattingMode="Display" Opacity="0.92">
+        FontFamily="{StaticResource Font.Sans}" FontWeight="SemiBold" FontSize="11" TextOptions.TextFormattingMode="Display" Opacity="0.85">
     <!-- A window of its own over the game: nothing is drawn inside Roblox, and clicks go through it. Without the app's title,
          by which a second copy finds the main window. -->
-    <Border x:Name="Plate" Padding="12,5" CornerRadius="4" HorizontalAlignment="Center" VerticalAlignment="Top">
+    <Border x:Name="Plate" Padding="8,3" CornerRadius="3" HorizontalAlignment="Center" VerticalAlignment="Top">
         <TextBlock x:Name="Text" Foreground="White" />
     </Border>
 </Window>

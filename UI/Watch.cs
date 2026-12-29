@@ -17,6 +17,8 @@ public static class Watch
     public static event Action? Changed;
     /// <summary>The window that was being waited for is here.</summary>
     public static event Action<Account>? Arrived;
+    /// <summary>Instead of the game came a box with an error.</summary>
+    public static event Action<Account, string>? Refused;
 
     static Watch()
     {
@@ -53,9 +55,17 @@ public static class Watch
             var waiting = RobloxWindows.Waiting;
             var sight = await Task.Run(RobloxWindows.See);
             Windows = RobloxWindows.Settle(sight, DateTime.UtcNow);
-            if (waiting is not null && RobloxWindows.Waiting is null && Windows.Any(w => w.Account == waiting))
-                Arrived?.Invoke(waiting);
-            string now = $"{RobloxWindows.Waiting?.Id}/{string.Join(',', Windows.Select(w => $"{w.Process.Pid}:{w.Account?.Id}:{w.Account?.Nickname}:{w.Account?.Colour}"))}";
+            if (waiting is not null && RobloxWindows.Waiting is null && Windows.LastOrDefault(w => w.Account == waiting) is { } mine)
+            {
+                if (mine.Notice is { } notice)
+                {
+                    Logger.Warn("Watch", "Roblox said: " + notice);
+                    Refused?.Invoke(waiting, notice);
+                }
+                else
+                    Arrived?.Invoke(waiting);
+            }
+            string now = $"{RobloxWindows.Waiting?.Id}/{string.Join(',', Windows.Select(w => $"{w.Process.Pid}:{w.Account?.Id}:{w.Account?.Nickname}:{w.Account?.Colour}:{w.Notice}"))}";
             if (now != _last)
             {
                 _last = now;
@@ -66,10 +76,11 @@ public static class Watch
         catch (Exception ex) { Logger.Error("Watch", ex); }
     }
 
-    /// <summary>One name for each window we know, made and taken away as they come and go.</summary>
+    /// <summary>One name for each game we know, made and taken away as they come and go. A single one needs no telling apart.</summary>
     public static void RefreshTags()
     {
-        var wanted = Accounts.Data.NameTags ? Windows.Where(w => w.Account is not null && w.Handle != IntPtr.Zero).ToDictionary(w => w.Process.Pid) : new();
+        var games = Windows.Where(w => w.Notice is null).ToList();
+        var wanted = Accounts.Data.NameTags && games.Count > 1 ? games.Where(w => w.Account is not null && w.Handle != IntPtr.Zero).ToDictionary(w => w.Process.Pid) : new();
         foreach (var (pid, tag) in Shown.Where(s => !wanted.ContainsKey(s.Key)).ToList())
         {
             tag.Close();
@@ -79,7 +90,7 @@ public static class Watch
         {
             if (!Shown.TryGetValue(pid, out var tag))
                 Shown[pid] = tag = new NameTag();
-            tag.Say(window.Account!, window.Handle);
+            tag.Say(window.Account!, window.Handle, pid);
         }
         Tags.IsEnabled = Shown.Count > 0;
         PlaceTags();

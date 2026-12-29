@@ -19,7 +19,7 @@
                     <ui:SettingRow x:Name="SeveralRow" Title="Several accounts at once">
                         <ui:SettingRow.Actions><CheckBox x:Name="Several" Style="{StaticResource Toggle}" Checked="OnSeveral" Unchecked="OnSeveral" /></ui:SettingRow.Actions>
                     </ui:SettingRow>
-                    <ui:SettingRow Title="Name over each window" Description="A small label at the top of the game. Clicks go through it.">
+                    <ui:SettingRow Title="Name over each window" Description="A small label at the top of each game, when two or more are open.">
                         <ui:SettingRow.Actions><CheckBox x:Name="Tags" Style="{StaticResource Toggle}" Checked="OnTags" Unchecked="OnTags" /></ui:SettingRow.Actions>
                     </ui:SettingRow>
                 </ui:RowsPanel>

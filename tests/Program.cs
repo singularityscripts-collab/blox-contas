@@ -42,6 +42,7 @@ FakePc Pc()
     var pc = new FakePc();
     RobloxWindows.Pc = pc;
     RobloxWindows.HandleOf = pid => pid;
+    RobloxWindows.NoticeOf = _ => null;
     RobloxWindows.StopWaiting();
     Directory.CreateDirectory(Paths.StateDir);
     File.Delete(file); File.Delete(file + ".damaged"); File.Delete(file + ".bak");
@@ -419,10 +420,93 @@ await Check("L1", "abrir: precisa do Blox Code para várias; link estranho não 
     Expect(RiskWindow.Start.Concat(RiskWindow.Several).All(t => !t.Contains("Roblox's")), "the warning is in English");
     await Task.CompletedTask;
 });
+await Check("W11", "um aviso de erro não é o jogo: a conta não fica como jogando, e o texto chega", async () =>
+{
+    var pc = Pc();
+    var a = Accounts.Add("a", "", 0);
+    RobloxWindows.Expect(a, now);
+    var refused = pc.Start("RobloxPlayerBeta", now.AddSeconds(3), window: true);
+    RobloxWindows.NoticeOf = pid => pid == refused.Entry.Pid ? "Erro 403" : null;
+    var open = RobloxWindows.Look(now.AddSeconds(4));
+    Expect(open is [{ Notice: "Erro 403" }] && open[0].Account == a && RobloxWindows.Waiting is null, "the box");
+    Expect(a.LastOpened is null, "counted as opened");
+    pc.Running.Remove(refused);
+    Same(RobloxWindows.Look(now.AddSeconds(9)).Count, 0, "answered");
+    RobloxWindows.Expect(a, now.AddSeconds(10));
+    pc.Start("RobloxPlayerBeta", now.AddSeconds(12), window: true);
+    Expect(RobloxWindows.Look(now.AddSeconds(13)) is [{ Notice: null }] && a.LastOpened is not null, "the second time");
+    await Task.CompletedTask;
+});
+await Check("B1", "o aviso de erro de verdade do Windows é lido; uma janela comum não é aviso", async () =>
+{
+    RobloxWindows.HandleOf = null!; RobloxWindows.NoticeOf = null!;
+    var box = (Func<int, string?>)Delegate.CreateDelegate(typeof(Func<int, string?>), typeof(RobloxWindows).GetMethod("BoxOf", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!);
+    Process Run(string script) => Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe")) { UseShellExecute = false, CreateNoWindow = true, ArgumentList = { "-NoProfile", "-EncodedCommand", Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes("Add-Type -AssemblyName System.Windows.Forms; " + script)) } })!;
+    using var error = Run("[void][Windows.Forms.MessageBox]::Show(\"Código do erro: 403`n`nOcorreu um erro.\", 'Erro de autenticação')");
+    using var game = Run("$f = New-Object Windows.Forms.Form; $f.Text = 'Roblox'; [Windows.Forms.Application]::Run($f)");
+    try
+    {
+        string? said = null;
+        for (int i = 0; i < 100 && (said = box(error.Id)) is null; i++) await Task.Delay(200);
+        Same(said, "Erro de autenticação Código do erro: 403 Ocorreu um erro.", "the words");
+        for (int i = 0; i < 100; i++) { game.Refresh(); if (game.MainWindowHandle != IntPtr.Zero) break; await Task.Delay(200); }
+        Expect(game.MainWindowHandle != IntPtr.Zero && box(game.Id) is null, "a window is a box");
+    }
+    finally { error.Kill(); game.Kill(); }
+});
+await Check("B2", "a etiqueta some enquanto a janela é arrastada e volta no lugar certo", async () =>
+{
+    Exception? problem = null;
+    var ui = new Thread(() => { try { Tag(); } catch (Exception ex) { problem = ex; } });
+    ui.SetApartmentState(ApartmentState.STA);
+    ui.Start();
+    ui.Join(60000);
+    if (problem is not null) throw new Exception(problem.Message + "\n" + problem.StackTrace, problem);
+    await Task.CompletedTask;
+});
 
 Console.WriteLine($"\n{ok} ok, {bugs} bugs");
 try { Directory.Delete(sandbox, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 return bugs;
+
+void Tag()
+{
+    typeof(System.Windows.Application).GetField("_resourceAssembly", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.SetValue(null, typeof(BloxCode.App).Assembly);
+    new BloxCode.App().InitializeComponent();
+    var game = new System.Windows.Window { Left = 100, Top = 100, Width = 500, Height = 300, ShowActivated = false, Title = "teste da etiqueta" };
+    game.Show();
+    var handle = new System.Windows.Interop.WindowInteropHelper(game).Handle;
+    var tag = new NameTag();
+    void Pass(int milliseconds)
+    {
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(milliseconds) };
+        timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+        timer.Start();
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
+    }
+    void Placed(string when)
+    {
+        var inside = RobloxWindows.Inside(handle)!.Value;
+        GetWindowRect(new System.Windows.Interop.WindowInteropHelper(tag).Handle, out var t);
+        Expect(tag.IsVisible && Math.Abs((t.Left + t.Right) - (inside.Left + inside.Right)) <= 2 && t.Top == inside.Top + 6, $"{when}: visible {tag.IsVisible}, {t.Left},{t.Top}-{t.Right} in {inside}");
+    }
+    tag.Say(new Account { Id = "x", Nickname = "Conta de teste" }, handle, Environment.ProcessId);
+    for (int i = 0; i < 3; i++) { tag.Follow(); Pass(100); }
+    Placed("at first");
+    int seen = 0;
+    for (int i = 0; i < 24; i++)
+    {
+        game.Left += 9; game.Top += 3;
+        Pass(30);
+        if (i % 10 == 9) tag.Follow();   // The clock goes on meanwhile.
+        if (tag.IsVisible) seen++;
+    }
+    Same(seen, 0, "seen while it moved");
+    for (int i = 0; i < 3; i++) { tag.Follow(); Pass(100); }
+    Placed("after moving");
+    tag.Close(); game.Close();
+}
 
 void Live()
 {

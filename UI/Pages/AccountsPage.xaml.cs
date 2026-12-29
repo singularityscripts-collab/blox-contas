@@ -29,18 +29,20 @@ public partial class AccountsPage : UserControl
         List.Children.Clear();
         foreach (var account in Accounts.All)
         {
-            var open = Watch.Windows.FirstOrDefault(w => w.Account == account);
-            string state = open is not null ? L.T("Playing now") : RobloxWindows.Waiting == account ? L.T("Opening Roblox…") : account.LastOpened is { } last ? L.F($"Last opened {last:g}") : L.T("Not opened yet");
+            var open = Watch.Windows.LastOrDefault(w => w.Account == account);
+            bool error = open?.Notice is not null;
+            string state = error ? L.T("Roblox gave an error") : open is not null ? L.T("Playing now") : RobloxWindows.Waiting == account ? L.T("Opening Roblox…") : account.LastOpened is { } last ? L.F($"Last opened {last:g}") : L.T("Not opened yet");
             var line = Ui.Line(account.Nickname, account.Note.Length > 0 ? $"{state}  ·  {account.Note}" : state,
-                open is not null ? Ui.Button(L.T("Go to the game"), "Button.Primary", () => RobloxWindows.Show(open), L.F($"Go to {account.Nickname}'s game"))
-                    : Ui.Button(L.T("Open"), "Button.Primary", () => BrowserWindow.Open(_window, account), L.F($"Open {account.Nickname}")),
+                error ? Ui.Button(L.T("See the error"), "Button.Secondary", () => RobloxWindows.Show(open!), L.F($"See the error of {account.Nickname}'s Roblox"))
+                    : open is not null ? Ui.Button(L.T("Go to the game"), "Button.Primary", () => RobloxWindows.Show(open), L.F($"Go to {account.Nickname}'s game"))
+                    : Ui.Button(L.T("Choose a game"), "Button.Primary", () => BrowserWindow.Open(_window, account), L.F($"Choose a game for {account.Nickname}")),
                 Ui.Button(L.T("Edit"), "Button.Ghost", () => Edit(account), L.F($"Edit {account.Nickname}")));
             // What is happening now stands out from the note after it.
             if ((open is not null || RobloxWindows.Waiting == account) && ((StackPanel)line.Children[1]).Children[1] is TextBlock words)
             {
                 words.Text = "";
                 var now = new Run(state) { FontWeight = Ui.Strong };
-                now.SetResourceReference(TextElement.ForegroundProperty, open is not null ? "Brush.Success" : "Brush.Warning");
+                now.SetResourceReference(TextElement.ForegroundProperty, open is not null && !error ? "Brush.Success" : "Brush.Warning");
                 words.Inlines.Add(now);
                 if (account.Note.Length > 0)
                     words.Inlines.Add(new Run($"  ·  {account.Note}"));

@@ -64,6 +64,7 @@ public static class AppPages
         return Watch.Windows.Count switch
         {
             0 => L.T("No Roblox open."),
+            1 when Watch.Windows[0].Notice is not null => L.T("Roblox gave an error"),
             1 => Watch.Windows[0].Account is { } one ? L.F($"Roblox open: {one.Nickname}.") : L.T("1 Roblox open."),
             var n => L.F($"{n} Roblox open."),
         };

@@ -20,6 +20,7 @@ public partial class RulesPage : UserControl
             L.T("Shows Roblox's own site, with a separate browser folder for each account."),
             L.T("Passes on the link that Roblox's Play button makes, to open the game."),
             L.T("Moves, closes and labels Roblox windows from outside, as Windows allows any program to."),
+            L.T("Reads the words of the box Roblox shows when it gives an error, to tell you what happened."),
         })
             Does.Children.Add(Ui.Note(point));
         foreach (string point in new[]

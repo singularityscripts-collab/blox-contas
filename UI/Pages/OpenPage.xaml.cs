@@ -36,7 +36,7 @@ public partial class OpenPage : UserControl
         {
             string name = window.Account?.Nickname ?? L.T("Unknown account");
             string since = window.Process.StartedAt is { } at ? L.F($"Open since {at.ToLocalTime():t}") : "";
-            var line = Ui.Line(name, window.Account is null ? L.T("It wasn't opened from here, or it took too long to appear.") : since,
+            var line = Ui.Line(name, window.Account is null ? L.T("It wasn't opened from here, or it took too long to appear.") : window.Notice is not null ? L.T("Roblox gave an error") : since,
                 Ui.Button(L.T("Show"), "Button.Secondary", () => RobloxWindows.Show(window), L.F($"Show {name}")),
                 Ui.Button(L.T("Close"), "Button.Ghost", async () => await CloseAsync(new[] { window }), L.F($"Close {name}")));
             var badge = Swatch.Make(window.Account);

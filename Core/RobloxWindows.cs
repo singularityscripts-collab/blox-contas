@@ -1,10 +1,12 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace BloxCode.Core;
 
 /// <summary>A Roblox window that is open; <paramref name="Account"/> is null when this app didn't open it.</summary>
-public sealed record RobloxWindow(ProcessEntry Process, IntPtr Handle, Account? Account);
+/// <param name="Notice">What Roblox says in a box of its own, with no game behind it: it gave an error, and nobody is playing.</param>
+public sealed record RobloxWindow(ProcessEntry Process, IntPtr Handle, Account? Account, string? Notice = null);
 
 public enum LaunchResult { Started, NeedsBloxCode, Failed }
 
@@ -24,6 +26,8 @@ public static class RobloxWindows
     public static IOptimizerSystem Pc { get; set; } = new WindowsOptimizerSystem();
     /// <summary>The window of a process, asked of Windows; the tests answer themselves.</summary>
     public static Func<int, IntPtr> HandleOf { get; set; } = MainWindowOf;
+    /// <summary>The words of the box a process shows instead of a game; null when there is none.</summary>
+    public static Func<int, string?> NoticeOf { get; set; } = BoxOf;
 
     /// <summary>The account whose window hasn't appeared yet.</summary>
     public static Account? Waiting { get; private set; }
@@ -35,14 +39,14 @@ public static class RobloxWindows
 
     /// <summary>What Windows said at one moment. Asking takes a while, so it is done away from the interface, and touches nothing.</summary>
     /// <param name="Sure">Windows told which processes have a window. One without is the one Roblox leaves by the clock.</param>
-    public sealed record Sight(int Wait, bool Sure, List<(ProcessEntry Process, bool HasWindow, IntPtr Handle)> Players);
+    public sealed record Sight(int Wait, bool Sure, List<(ProcessEntry Process, bool HasWindow, IntPtr Handle, string? Notice)> Players);
 
     public static Sight See()
     {
         int wait = _wait;
         var owners = Pc.WindowOwners();
         var players = Pc.Processes(Player).OrderBy(p => p.StartedAt).Select(p => (p, HasWindow: owners?.Contains(p.Pid) != false)).ToList();
-        return new Sight(wait, owners is not null, players.Select(p => (p.p, p.HasWindow, p.HasWindow ? HandleOf(p.p.Pid) : IntPtr.Zero)).ToList());
+        return new Sight(wait, owners is not null, players.Select(p => (p.p, p.HasWindow, p.HasWindow ? HandleOf(p.p.Pid) : IntPtr.Zero, p.HasWindow ? NoticeOf(p.p.Pid) : null)).ToList());
     }
 
     private static bool Same(KnownWindow window, ProcessEntry process) => window.Pid == process.Pid && process.StartedAt is { } at && Math.Abs((at - window.StartedAt).TotalSeconds) < 1;
@@ -84,7 +88,8 @@ public static class RobloxWindows
             if (sight.Sure && open.Select(p => p.Process).FirstOrDefault(p => p.StartedAt is not null && !_before.Contains((p.Pid, p.StartedAt)) && !known.Any(w => Same(w, p))) is { } mine)
             {
                 known.Add(new KnownWindow(mine.Pid, mine.StartedAt!.Value, account.Id));
-                account.LastOpened = DateTime.Now;
+                if (open.First(p => p.Process == mine).Notice is null)
+                    account.LastOpened = DateTime.Now;
                 changes++;
                 Waiting = null;
             }
@@ -93,7 +98,7 @@ public static class RobloxWindows
         }
         if (changes > 0)
             Accounts.Save();
-        return open.Select(p => new RobloxWindow(p.Process, p.Handle, Accounts.Find(known.FirstOrDefault(w => Same(w, p.Process))?.Account))).ToList();
+        return open.Select(p => new RobloxWindow(p.Process, p.Handle, Accounts.Find(known.FirstOrDefault(w => Same(w, p.Process))?.Account), p.Notice)).ToList();
     }
 
     private static bool IsUpdating() => Updaters.Any(name => Pc.Processes(name).Count > 0);
@@ -137,7 +142,10 @@ public static class RobloxWindows
     /// <summary>1.18 is the first that takes "-several" (1.17.9 is its test copy); an older one would open the game over the one that is open.</summary>
     public static bool Understands(string? version) => Version.TryParse(version, out var v) && v >= new Version(1, 17, 9);
 
-    /// <summary>Opens Roblox with the link its page gave. Several at once is something Blox Code knows how to do.</summary>
+    /// <summary>
+    /// Opens Roblox with the link its page gave, by Blox Code when it is here: what Windows has for those links may be
+    /// a copy of Roblox that another program left behind. Several at once is something only Blox Code knows how to do.
+    /// </summary>
     public static LaunchResult Launch(string link, bool several)
     {
         if (!RobloxSite.IsPlayLink(link))
@@ -145,10 +153,11 @@ public static class RobloxWindows
         try
         {
             ProcessStartInfo start;
-            if (several || Paths.IsXdg)
+            var program = BloxCode;
+            if (program is null && (several || Paths.IsXdg))
+                return LaunchResult.NeedsBloxCode;
+            if (program is not null)
             {
-                if (BloxCode is not { } program)
-                    return LaunchResult.NeedsBloxCode;
                 start = new ProcessStartInfo(program) { UseShellExecute = false };
                 start.ArgumentList.Add(link);
                 if (several)
@@ -157,7 +166,7 @@ public static class RobloxWindows
             else
                 start = new ProcessStartInfo(link) { UseShellExecute = true };   // Whatever opens Roblox on this PC.
             Process.Start(start)?.Dispose();
-            Logger.Info("RobloxWindows::Launch", several ? "Asked Blox Code for one more window" : "Handed the link over");
+            Logger.Info("RobloxWindows::Launch", several ? "Asked Blox Code for one more window" : program is not null ? "Asked Blox Code" : "Handed the link to Windows");
             return LaunchResult.Started;
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
@@ -262,16 +271,64 @@ public static class RobloxWindows
     private static IntPtr MainWindowOf(int pid)
     {
         IntPtr best = IntPtr.Zero;
-        long size = -1;
+        long size = long.MinValue;
         EnumWindows((window, _) =>
         {
             _ = GetWindowThreadProcessId(window, out int owner);
             if (owner == pid && IsWindowVisible(window) && GetWindow(window, 4) == IntPtr.Zero && GetWindowRect(window, out var r)
-                && (long)(r.Right - r.Left) * (r.Bottom - r.Top) is var area && area > size)
+                && (long)(r.Right - r.Left) * (r.Bottom - r.Top) - (IsBox(window) ? 1L << 40 : 0) is var area && area > size)
                 (best, size) = (window, area);
             return true;
         }, IntPtr.Zero);
         return best;
+    }
+
+    /// <summary>One of Windows' message boxes.</summary>
+    private static bool IsBox(IntPtr window) => ClassOf(window) == "#32770";
+
+    private static string? BoxOf(int pid)
+    {
+        IntPtr box = IntPtr.Zero;
+        bool game = false;
+        EnumWindows((window, _) =>
+        {
+            _ = GetWindowThreadProcessId(window, out int owner);
+            if (owner != pid || !IsWindowVisible(window) || !GetWindowRect(window, out var r) || r.Right <= r.Left || r.Bottom <= r.Top)
+                return true;
+            if (IsBox(window))
+                box = window;
+            else
+                game = true;
+            return true;
+        }, IntPtr.Zero);
+        if (game || box == IntPtr.Zero)
+            return null;
+        var words = new List<string>();
+        bool button = false;
+        EnumChildWindows(box, (child, _) =>
+        {
+            string kind = ClassOf(child);
+            button |= kind == "Button" && IsWindowVisible(child);
+            if (kind == "Static" && IsWindowVisible(child) && WordsOf(child) is { Length: > 0 } text)
+                words.Add(text);
+            return true;
+        }, IntPtr.Zero);
+        // Without a button nobody has to answer it: something of Roblox's that shows while it opens.
+        return button ? string.Join(" ", words.Prepend(WordsOf(box)).SelectMany(w => w.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))) : null;
+    }
+
+    private static string ClassOf(IntPtr window)
+    {
+        var name = new StringBuilder(64);
+        _ = GetClassName(window, name, name.Capacity);
+        return name.ToString();
+    }
+
+    /// <summary>Asked of the window itself, but never waiting for one that isn't answering.</summary>
+    private static string WordsOf(IntPtr window)
+    {
+        var text = new StringBuilder(500);
+        return SendMessageTimeout(window, 0xD, text.Capacity, text, 0x2, 300, out _) == IntPtr.Zero ? "" : text.ToString().Trim();   // WM_GETTEXT, ABORTIFHUNG
     }
 
     private const int Restore = 9;
@@ -287,6 +344,9 @@ public static class RobloxWindows
 
     [DllImport("kernel32.dll")] private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
     [DllImport("user32.dll")] private static extern bool EnumWindows(Each each, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr window, Each each, IntPtr data);
+    [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode)] private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr size, StringBuilder text, uint how, uint milliseconds, out IntPtr result);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint which);

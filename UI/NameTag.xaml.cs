@@ -9,11 +9,21 @@ namespace BloxCode.UI;
 /// <summary>An account's name at the top of its Roblox window.</summary>
 public partial class NameTag : Window
 {
-    private IntPtr _game, _me;
+    private IntPtr _game, _me, _hook;
+    private (int, int, int, int) _place;   // Where the game was the last time.
+    private bool _known;
+    private readonly WhenMoved _moved;     // Kept: Windows calls it for as long as this window lives.
 
     public NameTag()
     {
         InitializeComponent();
+        _moved = (_, _, window, thing, _, _, _) =>
+        {
+            // Running after a window that is being dragged, it would shake behind it: away at once, and back when the game stops.
+            if (window == _game && thing == 0 && IsVisible && RobloxWindows.Inside(_game) is { } now && now != _place)
+                Hide();
+        };
+        Closed += (_, _) => { if (_hook != IntPtr.Zero) UnhookWinEvent(_hook); };
         SourceInitialized += (_, _) =>
         {
             // TRANSPARENT: clicks fall through to the game. NOACTIVATE and TOOLWINDOW: never in front, never in Alt+Tab.
@@ -22,8 +32,10 @@ public partial class NameTag : Window
         };
     }
 
-    public void Say(Account account, IntPtr game)
+    public void Say(Account account, IntPtr game, int pid)
     {
+        if (_hook == IntPtr.Zero)
+            _hook = SetWinEventHook(0x800B, 0x800B, IntPtr.Zero, _moved, pid, 0, 0);   // LOCATIONCHANGE, of that process only
         _game = game;
         if (Text.Text != account.Nickname)
             Text.Text = account.Nickname;
@@ -37,8 +49,17 @@ public partial class NameTag : Window
         {
             if (IsVisible)
                 Hide();
+            _known = false;
             return;
         }
+        if (_known && inside != _place)
+        {
+            _place = inside;
+            if (IsVisible)
+                Hide();
+            return;
+        }
+        (_place, _known) = (inside, true);
         if (!IsVisible)
             Show();
         if (!GetWindowRect(_me, out var me))
@@ -56,6 +77,10 @@ public partial class NameTag : Window
     }
 
     private struct Edges { public int Left, Top, Right, Bottom; }
+    private delegate void WhenMoved(IntPtr hook, uint what, IntPtr window, int thing, int child, uint thread, uint time);
+
+    [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, WhenMoved call, int pid, int thread, uint how);
+    [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);
 
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint which);
