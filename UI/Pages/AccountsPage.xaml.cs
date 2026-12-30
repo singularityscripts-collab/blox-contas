@@ -34,22 +34,23 @@ public partial class AccountsPage : UserControl
             Recovery.SignIns => L.T("The list of accounts was lost. The accounts are back with their sign-ins, but without the names and notes: open each one to see whose it is."),
             _ => "",
         };
-        RecoveredBox.Visibility = Accounts.Recovered == Recovery.None ? Visibility.Collapsed : Visibility.Visible;
+        Motion.Show(RecoveredBox, Accounts.Recovered != Recovery.None);
     }
 
-    private void ShowMissing() => MissingBox.Visibility = RobloxWindows.IsMissing ? Visibility.Visible : Visibility.Collapsed;
+    private void ShowMissing() => Motion.Show(MissingBox, RobloxWindows.IsMissing);
 
     private void OnGetBloxCode(object sender, RoutedEventArgs e) => UI.Shell.Open(AppPages.BloxCode, _window);
 
     private void OnRecoveredSeen(object sender, RoutedEventArgs e)
     {
         Accounts.Recovered = Recovery.None;
-        RecoveredBox.Visibility = Visibility.Collapsed;
+        Motion.Show(RecoveredBox, false);
     }
 
     private void Show()
     {
         using var focus = new KeepFocus(List);
+        using var rows = Motion.Remake(List);
         List.Children.Clear();
         foreach (var account in Accounts.All)
         {
@@ -75,11 +76,12 @@ public partial class AccountsPage : UserControl
             badge.Margin = new Thickness(0, 0, 14, 0);
             DockPanel.SetDock(badge, Dock.Left);
             line.Children.Insert(0, badge);
+            line.Tag = account;   // Its name may change.
             List.Children.Add(line);
         }
         Empty.Visibility = Accounts.All.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         AddButton.IsEnabled = Accounts.All.Count < Accounts.Most;
-        WaitingRow.Visibility = RobloxWindows.Waiting is null ? Visibility.Collapsed : Visibility.Visible;
+        Motion.Show(WaitingRow, RobloxWindows.Waiting is not null, atOnce: true);
         if (RobloxWindows.Waiting is { } waiting)
             WaitingText.Text = L.F($"Waiting for {waiting.Nickname}'s Roblox. It may take a while if it has to update.");
         _window.RefreshStatus();

@@ -31,6 +31,7 @@ public partial class OpenPage : UserControl
     private void Show()
     {
         using var focus = new KeepFocus(List);
+        using var rows = Motion.Remake(List);
         List.Children.Clear();
         foreach (var window in Watch.Windows)
         {

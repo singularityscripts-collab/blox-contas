@@ -1,5 +1,13 @@
 # Log de atualizações do Blox Contas
 
+## 1.3.0 — As telas se mexem
+
+### Animações
+
+- **Contas e Janelas:** uma conta nova entra na lista com um movimento curto, e as outras abrem espaço.
+- **Avisos** fecham antes de o que está embaixo subir.
+- Sem nenhuma animação, se você desligou em Configurações.
+
 ## 1.2.0 — Avisos que faltavam
 
 ### Novo
