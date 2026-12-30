@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32;
 
 namespace BloxCode.Core;
 
@@ -138,6 +139,37 @@ public static class RobloxWindows
     public static string? BloxCode =>
         Paths.IsXdg ? Environment.GetEnvironmentVariable("BLOXCONTAS_LAUNCHER") is { Length: > 0 } fake ? fake : null
         : Path.Combine(Paths.LocalAppData, "BloxCode", "BloxCode.exe") is var installed && File.Exists(installed) && Understands(FileVersionInfo.GetVersionInfo(installed).FileVersion) ? installed : null;
+
+    /// <summary>Nothing here opens a game: no Blox Code, and no program for the links of Roblox's Play button.</summary>
+    public static bool IsMissing => BloxCode is null && !HasPlayer();
+
+    /// <summary>Whether Windows has a program for those links; the tests answer themselves.</summary>
+    public static Func<bool> HasPlayer { get; set; } = () => HasPlayerIn(Registry.ClassesRoot, Registry.CurrentUser);
+
+    /// <summary>In doubt it is there: Windows then says what it has to say when the game opens.</summary>
+    public static bool HasPlayerIn(RegistryKey classes, RegistryKey user)
+    {
+        try
+        {
+            // Chosen by the person in Windows' settings, which may be an app without a file to look for.
+            using var choice = user.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\roblox-player\UserChoice");
+            if (choice?.GetValue("ProgId") is string { Length: > 0 } chosen && chosen != "roblox-player")
+                return true;
+            // Roblox uninstalled by deleting its folder leaves this behind, pointing to nothing.
+            using var command = classes.OpenSubKey(@"roblox-player\shell\open\command");
+            if (command?.GetValue("") is not string { Length: > 0 } line)
+                return false;
+            line = Environment.ExpandEnvironmentVariables(line.Trim());
+            string file = line.StartsWith('"') ? line[1..].Split('"')[0]
+                : line.IndexOf(".exe", StringComparison.OrdinalIgnoreCase) is > 0 and var end ? line[..(end + 4)] : line;
+            return !Path.IsPathFullyQualified(file) || File.Exists(file);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            Logger.Warn("RobloxWindows::HasPlayer", ex.Message);
+            return true;
+        }
+    }
 
     /// <summary>1.18 is the first that takes "-several" (1.17.9 is its test copy); an older one would open the game over the one that is open.</summary>
     public static bool Understands(string? version) => Version.TryParse(version, out var v) && v >= new Version(1, 17, 9);

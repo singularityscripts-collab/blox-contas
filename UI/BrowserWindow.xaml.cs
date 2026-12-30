@@ -320,6 +320,13 @@ public partial class BrowserWindow : Window
         // Some addresses of Roblox's start a game as soon as they open. Browsers ask first, and so does this.
         if (!clicked && !MessageDialog.Ask(this, L.F($"Open Roblox as {_account.Nickname}?"), L.T("The page asked to open a game without a click."), L.T("Open"), L.T("Not now")))
             return;
+        // Before anything is closed for it.
+        if (RobloxWindows.IsMissing)
+        {
+            if (MessageDialog.Ask(this, L.T("Roblox isn't on this PC"), L.T("Blox Code is free and installs it. When it is ready, click Play again."), L.T("Get Blox Code"), L.T("Not now")))
+                UI.Shell.Open(AppPages.BloxCode, this);
+            return;
+        }
         await Watch.LookAsync();
         if (Gone)
             return;

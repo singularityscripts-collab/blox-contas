@@ -1,5 +1,12 @@
 # Log de atualizações do Blox Contas
 
+## 1.2.0 — Avisos que faltavam
+
+### Novo
+
+- **Falta o Roblox:** se nada neste PC abre o Roblox, o programa avisa antes de você tentar jogar.
+- **Lista recuperada:** se a lista de contas se estragar, o programa usa a cópia guardada e avisa você.
+
 ## 1.1.1 — O aviso de erro não é mais confundido com o jogo
 
 ### Consertado

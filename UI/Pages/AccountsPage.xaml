@@ -10,6 +10,18 @@
                     <Button x:Name="AddButton" Style="{StaticResource Button.Main}" Content="Add account" Click="OnAdd" />
                 </ui:Section.Actions>
                 <StackPanel>
+                    <ui:Callout x:Name="MissingBox" Margin="0,12,0,0" Visibility="Collapsed">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" VerticalAlignment="Center" Margin="14,0,0,0" Content="Get Blox Code" Click="OnGetBloxCode" />
+                            <TextBlock Text="Roblox isn't on this PC. Blox Code is free, installs it and opens your accounts' games." Style="{StaticResource Text.Body}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </ui:Callout>
+                    <ui:Callout x:Name="RecoveredBox" Margin="0,12,0,0" Visibility="Collapsed">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" VerticalAlignment="Center" Margin="14,0,0,0" Content="Got it" Click="OnRecoveredSeen" />
+                            <TextBlock x:Name="RecoveredText" Style="{StaticResource Text.Body}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </ui:Callout>
                     <DockPanel x:Name="WaitingRow" Margin="0,10,0,0" Visibility="Collapsed">
                         <Button DockPanel.Dock="Right" Style="{StaticResource Button.Ghost}" Margin="0,0,-16,0" Content="Stop waiting" Click="OnStopWaiting" />
                         <TextBlock x:Name="WaitingText" Style="{StaticResource Text.Body}" VerticalAlignment="Center" TextWrapping="Wrap" />

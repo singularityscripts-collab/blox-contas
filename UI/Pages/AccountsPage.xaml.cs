@@ -15,12 +15,36 @@ public partial class AccountsPage : UserControl
         InitializeComponent();
         Localizer.Apply(this);
         Show();
+        EventHandler back = (_, _) => ShowMissing();   // Roblox may have been installed meanwhile.
         Loaded += (_, _) =>
         {
             Watch.Changed += Show;
+            window.Activated += back;
+            ShowMissing();
             Show();   // What changed since it was made.
         };
-        Unloaded += (_, _) => Watch.Changed -= Show;
+        Unloaded += (_, _) =>
+        {
+            Watch.Changed -= Show;
+            window.Activated -= back;
+        };
+        RecoveredText.Text = Accounts.Recovered switch
+        {
+            Recovery.Copy => L.T("The list of accounts was lost or damaged, so its copy is in use. Everyone still has their sign-in, but see if the last thing you changed is here."),
+            Recovery.SignIns => L.T("The list of accounts was lost. The accounts are back with their sign-ins, but without the names and notes: open each one to see whose it is."),
+            _ => "",
+        };
+        RecoveredBox.Visibility = Accounts.Recovered == Recovery.None ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void ShowMissing() => MissingBox.Visibility = RobloxWindows.IsMissing ? Visibility.Visible : Visibility.Collapsed;
+
+    private void OnGetBloxCode(object sender, RoutedEventArgs e) => UI.Shell.Open(AppPages.BloxCode, _window);
+
+    private void OnRecoveredSeen(object sender, RoutedEventArgs e)
+    {
+        Accounts.Recovered = Recovery.None;
+        RecoveredBox.Visibility = Visibility.Collapsed;
     }
 
     private void Show()

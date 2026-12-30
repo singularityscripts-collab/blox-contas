@@ -172,6 +172,32 @@ await Check("W1", "a janela que aparece é da conta que esperava; a do relógio 
     Expect(RobloxWindows.Look(now).All(w => w.Account?.Nickname != "a"), "a number reused");
     await Task.CompletedTask;
 });
+await Check("W12", "falta o Roblox: só diz isso quando nada neste PC abre o jogo", async () =>
+{
+    using var key = PrivateRegistry.Open(Path.Combine(sandbox, "classes.dat"));
+    bool Has() => RobloxWindows.HasPlayerIn(key, key);
+    Expect(!Has(), "nothing there");
+    string exe = Path.Combine(sandbox, "Roblox Player.exe");
+    using (var command = key.CreateSubKey(@"roblox-player\shell\open\command"))
+    {
+        foreach (string line in new[] { $"\"{exe}\" %1", $"{exe} %1", exe })
+        {
+            command.SetValue("", line);
+            File.Delete(exe);
+            Expect(!Has(), "left behind by one that was deleted: " + line);
+            File.WriteAllText(exe, "");
+            Expect(Has(), line);
+        }
+        command.SetValue("", "roblox %1");
+        Expect(Has(), "in doubt, it is there");
+        command.SetValue("", "");
+        Expect(!Has(), "empty");
+    }
+    using (var choice = key.CreateSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\roblox-player\UserChoice"))
+        choice.SetValue("ProgId", "AppXabc");
+    Expect(Has(), "an app of the Store");
+    await Task.CompletedTask;
+});
 await Check("W2", "se o Roblox não abrir, não espera para sempre", async () =>
 {
     var pc = Pc();
@@ -228,7 +254,9 @@ await Check("A3", "lista perdida ou estragada: o aviso volta, as entradas ficam 
         Same(Accounts.All.Count, 0, "from nowhere");
         await Accounts.DeleteLeftOversAsync();
         Expect(Directory.Exists(signIn), "signed out after " + (text ?? "a lost list"));
+        Same(Accounts.Recovered, Recovery.None, "said before");
         Same(Accounts.BringBack(), 1, "back on the list");
+        Same(Accounts.Recovered, Recovery.SignIns, "not said");
         Accounts.Load();
         Expect(Accounts.All is [{ Nickname.Length: > 0 }] && Accounts.All[0].Id == a.Id && Accounts.BringBack() == 0, "the one that was there");
         // Removed for real: gone, and never back.
@@ -251,6 +279,9 @@ await Check("A5", "lista perdida ou estragada: a cópia devolve nomes, notas e c
         Accounts.Load();
         Expect(Accounts.All is [{ Nickname: "Principal", Note: "nota", Colour: 3 }, { Nickname: "Trocas" }] && Accounts.BringBack() == 0, "names lost: " + text);
         Expect(Accounts.Data is { UnderstoodAt: null, Several: false }, "the warning didn't come back");
+        Same(Accounts.Recovered, Recovery.Copy, "not said");
+        Accounts.Save(); Accounts.Load();
+        Same(Accounts.Recovered, Recovery.None, "said for ever");
         await Accounts.RemoveAsync(Accounts.All[1]);
         File.Delete(file);
         Accounts.Load();
@@ -472,7 +503,9 @@ return bugs;
 void Tag()
 {
     typeof(System.Windows.Application).GetField("_resourceAssembly", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.SetValue(null, typeof(BloxCode.App).Assembly);
-    new BloxCode.App().InitializeComponent();
+    var app = new QuietApp();
+    foreach (string look in new[] { "Manual.Light", "Styles", "Manual" })   // As App.xaml has them.
+        app.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary { Source = new Uri($"/BloxContas;component/UI/Themes/{look}.xaml", UriKind.Relative) });
     var game = new System.Windows.Window { Left = 100, Top = 100, Width = 500, Height = 300, ShowActivated = false, Title = "teste da etiqueta" };
     game.Show();
     var handle = new System.Windows.Interop.WindowInteropHelper(game).Handle;
@@ -695,3 +728,9 @@ void Live()
 [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int how);
 [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Edges edges);
 struct Edges { public int Left, Top, Right, Bottom; }
+
+/// <summary>The look of the app without its start: WPF opens the whole app by itself once messages are pumped, and its first question waits for a click.</summary>
+sealed class QuietApp : BloxCode.App
+{
+    protected override void OnStartup(System.Windows.StartupEventArgs e) { }
+}

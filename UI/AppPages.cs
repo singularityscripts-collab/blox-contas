@@ -7,6 +7,7 @@ namespace BloxCode.UI;
 public static class AppPages
 {
     public const string Notice = "https://devforum.roblox.com/t/5027773";
+    public const string BloxCode = "https://github.com/singularityscripts-collab/blox-code/releases/latest";
 
     public static IReadOnlyList<AppPage> All { get; } = new AppPage[]
     {

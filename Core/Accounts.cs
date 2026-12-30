@@ -24,6 +24,9 @@ public sealed class ContasData
     public List<string> Removed { get; set; } = new();
 }
 
+/// <summary>Where the list came from, when its own file was lost or damaged.</summary>
+public enum Recovery { None, Copy, SignIns }
+
 public static class Accounts
 {
     public const int NicknameLength = 24, NoteLength = 160, Most = 50;
@@ -42,11 +45,15 @@ public static class Accounts
     /// <summary>The list is there, but Windows didn't let it be read. Taken for an empty one, the next change would be written over it.</summary>
     public static bool Locked { get; private set; }
 
+    /// <summary>What the person is told about the list until they say they saw it.</summary>
+    public static Recovery Recovered { get; set; }
+
     /// <summary>The last change is on the disk.</summary>
     public static bool Saved { get; private set; } = true;
 
     public static void Load()
     {
+        Recovered = Recovery.None;
         (Data, var how) = Store.TryRead<ContasData>(File);
         if (how is Reading.Missing or Reading.Damaged)
         {
@@ -56,6 +63,7 @@ public static class Accounts
                 Logger.Warn("Accounts::Load", "The list was lost or damaged: its copy is used");
                 // Something went wrong here: the warning is read again, and several at once waits to be turned on again.
                 (Data, copy.UnderstoodAt, copy.Several) = (copy, null, false);
+                Recovered = Recovery.Copy;
             }
         }
         Locked = how == Reading.Held;
@@ -175,7 +183,10 @@ public static class Accounts
                 count++;
             }
         if (count > 0)
+        {
+            Recovered = Recovery.SignIns;   // Says more than the copy's: these have no names.
             Save();
+        }
         return count;
     }
 
