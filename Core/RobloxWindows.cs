@@ -21,6 +21,8 @@ public static class RobloxWindows
     /// <summary>What Roblox runs to update itself; it starts the player again when it is done.</summary>
     private static readonly string[] Updaters = { "RobloxPlayerInstaller", "RobloxPlayerLauncher" };
     private static readonly TimeSpan Patience = TimeSpan.FromMinutes(6);   // Roblox may have to update first.
+    private static readonly TimeSpan Starting = TimeSpan.FromMinutes(1);   // From the end of an update to the game's window.
+    private static readonly TimeSpan Longest = TimeSpan.FromMinutes(45);   // For Blox Code to download Roblox; its window may be left open for other reasons.
     private static readonly TimeSpan Blink = TimeSpan.FromSeconds(10);     // One window closes before the next one opens.
     private static readonly TimeSpan JustOpened = TimeSpan.FromSeconds(90);
 
@@ -94,8 +96,13 @@ public static class RobloxWindows
                 changes++;
                 Waiting = null;
             }
-            else if (now > _until && !IsUpdating())
-                Waiting = null;
+            else if (now > _until - Starting)   // Only near the end: asking Windows about other programs takes a moment.
+            {
+                if (IsUpdating() || IsOpenerBusy(now))
+                    _until = now + Starting;
+                else if (now > _until)
+                    Waiting = null;
+            }
         }
         if (changes > 0)
             Accounts.Save();
@@ -103,6 +110,9 @@ public static class RobloxWindows
     }
 
     private static bool IsUpdating() => Updaters.Any(name => Pc.Processes(name).Count > 0);
+
+    /// <summary>The Blox Code that was asked for this game is still at it: it downloads Roblox itself when there is a new version.</summary>
+    private static bool IsOpenerBusy(DateTime now) => now - WaitingSince < Longest && Pc.Processes("BloxCode").Any(p => p.StartedAt >= WaitingSince);
 
     /// <summary>The next window that appears is this account's.</summary>
     public static void Expect(Account account, DateTime now)
@@ -261,11 +271,11 @@ public static class RobloxWindows
         return places;
     }
 
-    /// <summary>Side by side, on the main screen. Each window answers for itself, which may take a while: not for the interface's thread.</summary>
+    /// <summary>The games side by side, on the main screen; not the boxes with an error, which would be stretched. Each window answers for itself, which may take a while: not for the interface's thread.</summary>
     public static void Arrange(IReadOnlyList<RobloxWindow> windows)
     {
         // One that isn't answering would hold the others up.
-        var shown = windows.Select(w => HandleOf(w.Process.Pid)).Where(h => h != IntPtr.Zero && !IsHungAppWindow(h)).ToList();
+        var shown = windows.Where(w => w.Notice is null).Select(w => HandleOf(w.Process.Pid)).Where(h => h != IntPtr.Zero && !IsHungAppWindow(h)).ToList();
         var area = new Rect();
         if (shown.Count == 0 || !SystemParametersInfo(0x30, 0, ref area, 0))   // SPI_GETWORKAREA
             return;

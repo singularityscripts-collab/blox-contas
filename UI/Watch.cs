@@ -14,6 +14,8 @@ public static class Watch
     private static Task? _looking;
 
     public static List<RobloxWindow> Windows { get; private set; } = new();
+    /// <summary>Those with a game, and not just a box with an error.</summary>
+    public static IEnumerable<RobloxWindow> Games => Windows.Where(w => w.Notice is null);
     public static event Action? Changed;
     /// <summary>The window that was being waited for is here.</summary>
     public static event Action<Account>? Arrived;
@@ -79,7 +81,7 @@ public static class Watch
     /// <summary>One name for each game we know, made and taken away as they come and go. A single one needs no telling apart.</summary>
     public static void RefreshTags()
     {
-        var games = Windows.Where(w => w.Notice is null).ToList();
+        var games = Games.ToList();
         var wanted = Accounts.Data.NameTags && games.Count > 1 ? games.Where(w => w.Account is not null && w.Handle != IntPtr.Zero).ToDictionary(w => w.Process.Pid) : new();
         foreach (var (pid, tag) in Shown.Where(s => !wanted.ContainsKey(s.Key)).ToList())
         {

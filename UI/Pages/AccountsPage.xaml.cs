@@ -119,7 +119,10 @@ public partial class AccountsPage : UserControl
         await Watch.LookAsync();
         Show();
         if (await removing)
+        {
+            CheckSaved();
             return;
+        }
         Logger.Info("AccountsPage::Remove", "The browser still holds the folder: the next start deletes it");
         MessageDialog.Show(_window, L.T("Almost removed"), L.F($"{account.Nickname} left the list, but Windows is still using part of the sign-in. It is deleted the next time this app opens."));
     }

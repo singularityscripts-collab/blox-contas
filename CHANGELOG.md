@@ -1,5 +1,25 @@
 # Log de atualizações do Blox Contas
 
+## 1.4.0 — A conta certa, do começo ao fim
+
+### Consertado
+
+- **Nome certo na janela certa, no caso que faltava:** se o Roblox ou o Blox Code atualiza antes de abrir, o programa espera o jogo aparecer. Antes, se demorasse
+  muito, a janela virava "Conta desconhecida".
+- **A página da conta diz o que houve** quando a entrada venceu, o Roblox pede uma pausa (erro 429) ou a internet caiu, e
+  o que fazer.
+- **Abrir o programa de novo logo depois de fechar** não desfaz mais a sua última mudança.
+- **Lado a lado** não conta nem estica mais a caixa de erro do Roblox.
+- **Num PC sem o WebView2,** aparece só a explicação, sem um segundo erro.
+- **Blox Code no estilo Virada do Ano:** o programa não copia mais um visual quebrado dele.
+- **Procurar atualização duas vezes** não baixa mais duas vezes.
+
+### Interface
+
+- **Apelido repetido:** o programa avisa que outra conta já tem esse nome.
+- **Página da conta:** um apelido comprido não esconde mais o endereço.
+- **Configurações:** o botão Desinstalar aparece logo depois de instalar.
+
 ## 1.3.0 — As telas se mexem
 
 ### Animações

@@ -20,7 +20,7 @@ public partial class BrowserWindow : Window
     private readonly bool _isNew;
     /// <summary>One game is opened at a time, whichever page asked for it.</summary>
     private static bool _playing;
-    private bool _closed, _broken, _opening, _appeared;
+    private bool _closed, _broken, _opening, _appeared, _trouble;
 
     private BrowserWindow(Window owner, Account account, bool isNew)
     {
@@ -37,12 +37,13 @@ public partial class BrowserWindow : Window
         Loaded += async (_, _) =>
         {
             Place(owner, step);
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Input);   // Without the browser on this PC the window closes at once, and it can't while it is still being shown.
             await StartAsync();
         };
         Watch.Arrived += OnArrived;
         Watch.Changed += OnChanged;
         Watch.Refused += OnRefused;
-        SizeChanged += (_, _) => Who.MaxWidth = Math.Max(60, ActualWidth - 410);   // A long nickname would push Back and Reload out of a narrow window.
+        SizeChanged += (_, _) => Who.MaxWidth = Math.Max(60, (ActualWidth - 410) * 0.6);   // A long nickname would take the address's place, and in a narrow window push Back and Reload out.
         StateChanged += (_, _) =>
         {
             // As in the main window: maximized, it goes over the edges of the screen by the width of its border.
@@ -112,6 +113,7 @@ public partial class BrowserWindow : Window
     private void Describe()
     {
         Title = Who.Text = _account.Nickname;
+        Who.ToolTip = Title;
         Badge.Content = Swatch.Make(_account, 28);
     }
 
@@ -143,6 +145,7 @@ public partial class BrowserWindow : Window
             await View.EnsureCoreWebView2Async(environment);
             if (_closed)
                 return;
+            Prepare(View.CoreWebView2);
         }
         catch (Exception) when (_closed) { return; }   // Closed while it was opening.
         catch (WebView2RuntimeNotFoundException)
@@ -157,9 +160,12 @@ public partial class BrowserWindow : Window
             Logger.Error("BrowserWindow::Start", ex);
             MessageDialog.Show(this, L.T("Roblox's page didn't open"), L.T("Wait a little and open the account again. If it goes on, restart the PC.") + "\n\n" + ex.Message);
             Close();
-            return;
         }
-        var web = View.CoreWebView2;
+    }
+
+    /// <summary>What is done about what the page asks for, and its first address.</summary>
+    private void Prepare(CoreWebView2 web)
+    {
         Protect(web);
         web.NavigationStarting += (_, e) =>
         {
@@ -193,14 +199,30 @@ public partial class BrowserWindow : Window
             if (_broken)
                 return;
             Address.Text = Uri.TryCreate(web.Source, UriKind.Absolute, out var at) ? at.Host + at.AbsolutePath : "";
-            // What was said about the page before; how to sign in stays while that is what the page is for.
-            if (!_playing && !_opening && !Address.Text.Contains("/login", StringComparison.OrdinalIgnoreCase))
-                Say(at?.AbsolutePath == "/home" ? L.F($"Choose a game and click Play on its page. Roblox opens as {_account.Nickname}.") : null);
+            Address.ToolTip = Address.Text.Length > 0 ? Address.Text : null;   // Cut in a narrow window.
+            if (!_playing && !_opening)
+                Say(PageWords.Hint(web.Source, _account, _isNew));   // Over what was said about the page before.
         };
         // As in any browser, the page is seen while it arrives: hidden until its last piece, it would take some seconds more.
         // The second is for when nothing comes.
         web.ContentLoading += (_, _) => Appear();
-        web.NavigationCompleted += (_, _) => Appear();
+        web.NavigationCompleted += (_, e) =>
+        {
+            Appear();
+            if (_closed || _broken || _playing || _opening)
+                return;
+            if (!e.IsSuccess && PageWords.Trouble(e.HttpStatusCode, e.WebErrorStatus) is { } trouble)
+            {
+                Logger.Info("BrowserWindow::Page", $"{e.HttpStatusCode} {e.WebErrorStatus}");
+                Say(trouble);
+                _trouble = true;
+            }
+            else if (_trouble && e.IsSuccess)
+            {
+                _trouble = false;
+                Say(PageWords.Hint(web.Source, _account, _isNew));
+            }
+        };
         web.ProcessFailed += (_, e) =>
         {
             var kind = e.ProcessFailedKind;
@@ -220,7 +242,7 @@ public partial class BrowserWindow : Window
         };
         web.Navigate(_isNew ? RobloxSite.SignIn : RobloxSite.Home);
         if (_isNew)
-            Say(L.T("Sign in on Roblox's page. The app doesn't see or keep your password."));
+            Say(PageWords.Hint(RobloxSite.SignIn, _account, _isNew));
     }
 
     /// <summary>What holds for every page of an account, Roblox's or not.</summary>
@@ -477,7 +499,7 @@ public partial class BrowserWindow : Window
         {
             if (View.CoreWebView2 is not { } web)
                 return;   // Still opening.
-            Say(null);
+            Say(PageWords.Hint(web.Source, _account, _isNew));
             web.Reload();
             return;
         }

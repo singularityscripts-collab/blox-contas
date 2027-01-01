@@ -8,15 +8,21 @@ using BugHunt;
 if (Environment.GetEnvironmentVariable("CONTAS_ROLE") == "launcher")
 {
     File.AppendAllText(Environment.GetEnvironmentVariable("CONTAS_ASKED")!, string.Join(" ", args) + "\n");
+    if (Environment.GetEnvironmentVariable("CONTAS_FAKE") is null)
+        return 0;
     string script = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = 'Roblox'; $f.StartPosition = 'Manual'; $f.Left = 60; $f.Top = 60; $f.Width = 640; $f.Height = 420; $f.BackColor = 'SteelBlue'; $t = New-Object Windows.Forms.Timer; $t.Interval = 60000; $t.add_Tick({ $f.Close() }); $t.Start(); [Windows.Forms.Application]::Run($f)";
     Process.Start(new ProcessStartInfo(Environment.GetEnvironmentVariable("CONTAS_FAKE")!) { UseShellExecute = false, CreateNoWindow = true, ArgumentList = { "-NoProfile", "-EncodedCommand", Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script)) } });
     return 0;
 }
 
+if (!args.Contains("--live") && Desk.Again(args) is { } ended)
+    return ended;
+
 string sandbox = Path.Combine(Path.GetTempPath(), "bloxcontas-testes-" + Guid.NewGuid().ToString("N")[..8]);
 Directory.CreateDirectory(sandbox);
 Environment.SetEnvironmentVariable("BLOXCODE_LAYOUT", "xdg");
 Environment.SetEnvironmentVariable("HOME", sandbox);
+Environment.SetEnvironmentVariable("BLOXCODE_ROBLOX_LOGS", Path.Combine(sandbox, "rlogs"));
 foreach (var v in new[] { "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME" })
     Environment.SetEnvironmentVariable(v, null);
 if (!Paths.Base.StartsWith(sandbox))
@@ -50,6 +56,7 @@ FakePc Pc()
     return pc;
 }
 var now = DateTime.UtcNow;
+System.Windows.Threading.Dispatcher? screen = null;
 
 if (args is ["--live"])
 {
@@ -487,37 +494,447 @@ await Check("B1", "o aviso de erro de verdade do Windows é lido; uma janela com
 });
 await Check("B2", "a etiqueta some enquanto a janela é arrastada e volta no lugar certo", async () =>
 {
-    Exception? problem = null;
-    var ui = new Thread(() => { try { Tag(); } catch (Exception ex) { problem = ex; } });
-    ui.SetApartmentState(ApartmentState.STA);
-    ui.Start();
-    ui.Join(60000);
-    if (problem is not null) throw new Exception(problem.Message + "\n" + problem.StackTrace, problem);
+    await OnUi(Tag);
+});
+await Check("K1", "aparência vinda do Blox Code: a da Virada, que só ele tem, vira a Fase, e a janela abre inteira", async () =>
+{
+    string theirs = Path.Combine(sandbox, "theirs.json");
+    File.WriteAllText(theirs, "{\"Style\":\"Virada\",\"Theme\":\"Dark\"}");
+    Store.TakeLookFromBloxCode(theirs);
+    Expect(Store.Settings is { Style: AppStyle.Fase, Theme: AppTheme.Dark }, "taken as " + Store.Settings.Style);
+    // Who opened an earlier version already has it in the app's own file.
+    Directory.CreateDirectory(Paths.Config);
+    File.WriteAllText(Paths.SettingsFile, "{\"Style\":\"Virada\"}");
+    Store.Load();
+    Same(Store.Settings.Style, AppStyle.Fase, "read as");
+    File.Delete(Paths.SettingsFile);
+    Store.Load();
     await Task.CompletedTask;
+});
+await Check("W13", "o instalador termina e o jogo leva uns segundos para aparecer: a espera não acaba no meio", async () =>
+{
+    var pc = Pc();
+    var a = Accounts.Add("a", "", 0);
+    RobloxWindows.Expect(a, now);
+    var installer = pc.Start("RobloxPlayerInstaller", now.AddSeconds(5), window: true);
+    RobloxWindows.Look(now.AddMinutes(8));
+    pc.Running.Remove(installer);
+    RobloxWindows.Look(now.AddMinutes(8).AddSeconds(1));
+    Same(RobloxWindows.Waiting, a, "gave up between the installer and the game");
+    pc.Start("RobloxPlayerBeta", now.AddMinutes(8).AddSeconds(6), window: true);
+    Same(RobloxWindows.Look(now.AddMinutes(8).AddSeconds(7))[0].Account, a, "after the update");
+    // With nobody updating any more, it still ends.
+    RobloxWindows.Expect(a, now);
+    pc.Running.Clear();
+    RobloxWindows.Look(now.AddMinutes(7));
+    Same(RobloxWindows.Waiting, null, "waits for ever");
+    await Task.CompletedTask;
+});
+await Check("W14", "o Blox Code baixando o Roblox numa internet lenta: a espera continua; um aberto antes, ou esquecido aberto, não conta", async () =>
+{
+    var pc = Pc();
+    var a = Accounts.Add("a", "", 0);
+    pc.Start("BloxCode", now.AddMinutes(-30), window: true);
+    RobloxWindows.Expect(a, now);
+    RobloxWindows.Look(now.AddMinutes(7));
+    Same(RobloxWindows.Waiting, null, "waits for one that was open before");
+    RobloxWindows.Expect(a, now);
+    pc.Start("BloxCode", now.AddSeconds(1), window: true);
+    RobloxWindows.Look(now.AddMinutes(12));
+    Same(RobloxWindows.Waiting, a, "gave up while it was downloading");
+    pc.Start("RobloxPlayerBeta", now.AddMinutes(13), window: true);
+    Same(RobloxWindows.Look(now.AddMinutes(13))[0].Account, a, "after a slow download");
+    pc.Running.RemoveAll(p => p.Entry.Name == "RobloxPlayerBeta");
+    RobloxWindows.Look(now.AddMinutes(13).AddSeconds(5));
+    Same(RobloxWindows.Waiting, null, "a game closed soon after opening isn't an update");
+    RobloxWindows.Expect(a, now);
+    RobloxWindows.Look(now.AddMinutes(50));
+    Same(RobloxWindows.Waiting, null, "waits for ever");
+    await Task.CompletedTask;
+});
+await Check("U1", "lado a lado não estica o aviso de erro do Roblox: só arruma jogos", async () =>
+{
+    var pc = Pc();
+    pc.Start("RobloxPlayerBeta", now, window: true);
+    var refused = pc.Start("RobloxPlayerBeta", now.AddSeconds(1), window: true);
+    RobloxWindows.NoticeOf = pid => pid == refused.Entry.Pid ? "Erro 403" : null;
+    bool? arrange = null, close = null;
+    await OnUi(() =>
+    {
+        _ = Watch.LookAsync(); Pump(300);
+        var page = new BloxCode.UI.Pages.OpenPage(new MainWindow("Open"));
+        arrange = ((System.Windows.Controls.Button)page.FindName("ArrangeButton")).IsEnabled;
+        close = ((System.Windows.Controls.Button)page.FindName("CloseAllButton")).IsEnabled;
+    });
+    Same(arrange, false, "one game and one box");
+    Same(close, true, "both can be closed");
+    pc.Start("RobloxPlayerBeta", now.AddSeconds(2), window: true);
+    await OnUi(() =>
+    {
+        _ = Watch.LookAsync(); Pump(300);
+        arrange = ((System.Windows.Controls.Button)new BloxCode.UI.Pages.OpenPage(new MainWindow("Open")).FindName("ArrangeButton")).IsEnabled;
+    });
+    Same(arrange, true, "two games");
+});
+await Check("B3", "reaberto enquanto o outro ainda fecha: lê a lista que o outro gravou por último, e não a apaga", async () =>
+{
+    Pc();
+    var a = Accounts.Add("a", "", 0);
+    Accounts.Data.UnderstoodAt = DateTime.Now;
+    string gone = new('c', 32);
+    Accounts.Data.Removed.Add(gone);   // Something to finish, so that it writes the list as soon as it starts.
+    Directory.CreateDirectory(Path.Combine(folders, gone));
+    Accounts.Save();
+    string id = typeof(BloxCode.App).Assembly.GetName().Name!, config = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Paths.Config.ToLowerInvariant())))[..12];
+    // Held by a thread of its own, as only the one that took it can give it back.
+    using var close = new ManualResetEventSlim();
+    var held = new TaskCompletionSource<bool>();
+    var closing = new Thread(() =>
+    {
+        using var only = new Mutex(true, $"{id}-{config}", out bool mine);
+        held.SetResult(mine);
+        close.Wait();
+        if (mine) only.ReleaseMutex();
+    }) { IsBackground = true };
+    closing.Start();
+    Expect(await held.Task, "another copy has it");
+    using var second = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, id + ".exe"), "-noupdate") { UseShellExecute = false })!;
+    try
+    {
+        // Its log says when it has read everything; the one that is closing writes after that.
+        for (int i = 0; i < 100 && !(Directory.Exists(Paths.Logs) && Directory.EnumerateFiles(Paths.Logs, $"*_{second.Id}.log").Any()); i++) await Task.Delay(100);
+        await Task.Delay(2000);
+        Accounts.Add("b", "", 1);
+        close.Set();
+        string text = "";
+        for (int i = 0; i < 200 && (text.Length == 0 || text.Contains(gone)); i++)
+        {
+            await Task.Delay(100);
+            try { text = File.ReadAllText(file); } catch (IOException) { }   // Being written just now.
+        }
+        Expect(!text.Contains(gone), "it never started");
+        Expect(text.Contains(a.Id) && text.Contains("\"b\""), "the last change was lost");
+    }
+    finally { second.Kill(); second.WaitForExit(5000); }
+});
+
+
+await Check("N1", "página da conta, com um Roblox de mentira: entrada vencida, erro 429, sem internet, Jogar, link fora do registro", async () =>
+{
+    var pc = Pc();
+    RobloxWindows.HasPlayer = () => true;
+    string asked = Path.Combine(sandbox, "asked.txt");
+    Environment.SetEnvironmentVariable("BLOXCONTAS_LAUNCHER", Environment.ProcessPath);
+    Environment.SetEnvironmentVariable("CONTAS_ROLE", "launcher");
+    Environment.SetEnvironmentVariable("CONTAS_ASKED", asked);
+    L.Use(AppLanguage.English);
+    Logger.Initialize();
+    using var site = new FakeRoblox();
+    Environment.SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", site.Arguments);
+    var a = Accounts.Add("Ana", "", 0);
+    bool signedIn = false;
+    int status = 200;
+    site.Answer = path => status != 200 ? (status, null, "<h1>error</h1>")
+        : path == "/home" && !signedIn ? (302, "/login?returnUrl=%2Fhome", "") : (200, null, $"<title>t</title><h1>{path}</h1>");
+    BrowserWindow? window = null;
+    string Said() => ((System.Windows.Controls.TextBlock)window!.FindName("MessageText")).Text;
+    async Task Until(string what, Func<bool> done)
+    {
+        bool yes = false;
+        for (int i = 0; i < 150 && !yes; i++)
+        {
+            await OnUi(() => yes = done());
+            if (!yes) await Task.Delay(200);
+        }
+        string now = "";
+        if (!yes) await OnUi(() => now = Said());
+        Expect(yes, $"never: {what}. It says: \"{now}\", asked {string.Join(' ', site.Asked)}");
+    }
+    void Click(string method) => typeof(BrowserWindow).GetMethod(method, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(window, new object?[] { window, null });
+    await OnUi(() =>
+    {
+        var main = new MainWindow("Accounts") { ShowActivated = false };
+        main.Show();
+        Watch.Start();
+        BrowserWindow.Open(main, a);
+        window = screen!.Thread == Thread.CurrentThread ? System.Windows.Application.Current.Windows.OfType<BrowserWindow>().Single() : null;
+    });
+    await Until("whose sign-in ended is told so", () => Said().Contains("isn't signed in"));
+    signedIn = true;
+    await OnUi(() => ((Microsoft.Web.WebView2.Wpf.WebView2)window!.FindName("View")).CoreWebView2.Navigate(RobloxSite.Home));
+    await Until("what to do next", () => Said().StartsWith("Choose a game"));
+    status = 429;
+    await OnUi(() => Click("OnReload"));
+    await Until("a pause asked by Roblox", () => Said().Contains("429"));
+    status = 200;
+    // By itself, as the browser does when the internet comes back.
+    await OnUi(() => ((Microsoft.Web.WebView2.Wpf.WebView2)window!.FindName("View")).CoreWebView2.Reload());
+    await Until("the page back", () => Said().StartsWith("Choose a game"));
+    await OnUi(() => ((Microsoft.Web.WebView2.Wpf.WebView2)window!.FindName("View")).CoreWebView2.Navigate("https://web.roblox.com/"));   // Roblox's too, but nowhere to be found here.
+    await Until("no internet", () => Said().Contains("didn't answer"));
+    // The Play button's link, as the page makes it after a click.
+    await OnUi(() => _ = (Task)typeof(BrowserWindow).GetMethod("PlayAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(window, new object[] { "roblox-player:1+launchmode:play+gameinfo:SECRET1+placelauncherurl:x", true })!);
+    await Until("opening", () => Said().StartsWith("Opening Roblox as Ana"));
+    for (int i = 0; i < 50 && !File.Exists(asked); i++) await Task.Delay(200);
+    Expect(File.ReadAllText(asked).Contains("SECRET1"), "the link didn't arrive");
+    pc.Start("RobloxPlayerBeta", DateTime.UtcNow, window: true);
+    bool gone = false;
+    for (int i = 0; i < 50 && !gone; i++) { await Task.Delay(200); await OnUi(() => gone = !System.Windows.Application.Current.Windows.OfType<BrowserWindow>().Any()); }
+    Expect(gone, "the page stays with the game open");
+    await OnUi(() => { foreach (var w in System.Windows.Application.Current.Windows.OfType<System.Windows.Window>().ToList()) w.Close(); });
+    Expect(!Directory.EnumerateFiles(Paths.Logs).Any(f => { using var s = new StreamReader(new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)); return s.ReadToEnd().Contains("SECRET"); }), "the link is in the log");
+    Expect(await Accounts.RemoveAsync(a) && !Directory.Exists(Accounts.FolderOf(a)), "the sign-in stays after the account");
+});
+await Check("N2", "sem o WebView2 no PC: explica, fecha a janela e a conta fica; minimizada que enchia a tela volta cheia", async () =>
+{
+    Pc();
+    L.Use(AppLanguage.English);
+    var a = Accounts.Add("Ana", "", 0);
+    Environment.SetEnvironmentVariable("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", Path.Combine(sandbox, "nothing-here"));
+    try
+    {
+        await OnUi(() =>
+        {
+            var app = System.Windows.Application.Current;
+            var main = new MainWindow("Accounts") { ShowActivated = false };
+            main.Show();
+            MessageDialog? question = null;
+            System.Windows.WindowState? back = null;
+            var clock = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+            clock.Tick += (_, _) =>
+            {
+                if (app.Windows.OfType<MessageDialog>().FirstOrDefault() is not { } shown)
+                    return;
+                clock.Stop();
+                question = shown;
+                var page = app.Windows.OfType<BrowserWindow>().Single();
+                page.WindowState = System.Windows.WindowState.Maximized;
+                page.WindowState = System.Windows.WindowState.Minimized;
+                BrowserWindow.Open(main, a);
+                back = page.WindowState;
+                shown.DialogResult = false;
+            };
+            clock.Start();
+            BrowserWindow.Open(main, a);
+            for (int i = 0; i < 100 && (question is null || app.Windows.OfType<BrowserWindow>().Any()); i++) Pump(100);
+            clock.Stop();
+            Same(((System.Windows.Controls.TextBlock?)question?.FindName("TitleText"))?.Text, "One piece of Windows is missing", "the question");
+            Expect(!app.Windows.OfType<BrowserWindow>().Any() && Accounts.Find(a.Id) is not null, "after the answer");
+            Same(back, System.Windows.WindowState.Maximized, "back from the taskbar");
+            main.Close();
+        });
+    }
+    finally { Environment.SetEnvironmentVariable("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", null); }
+});
+
+await Check("N3", "página da conta: o navegador cai e volta; a janela do Google fecha sozinha ou com a página; conta removida enquanto abre não deixa pasta", async () =>
+{
+    Pc();
+    RobloxWindows.HasPlayer = () => true;
+    L.Use(AppLanguage.English);
+    using var site = new FakeRoblox { Answer = path => (200, null, $"<title>t</title><h1>{path}</h1>") };
+    Environment.SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", site.Arguments);
+    Account a = Accounts.Add("Ana", "", 0), b = Accounts.Add("Bia", "", 1);
+    System.Windows.Window? main = null;
+    BrowserWindow? window = null;
+    Microsoft.Web.WebView2.Core.CoreWebView2 Web() => ((Microsoft.Web.WebView2.Wpf.WebView2)typeof(BrowserWindow).GetField("View", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window)!).CoreWebView2;
+    string Said() => ((System.Windows.Controls.TextBlock)window!.FindName("MessageText")).Text;
+    IEnumerable<T> Open<T>() => System.Windows.Application.Current.Windows.OfType<T>();
+    async Task Until(string what, Func<bool> done)
+    {
+        bool yes = false;
+        for (int i = 0; i < 150 && !yes; i++)
+        {
+            await OnUi(() => yes = done());
+            if (!yes) await Task.Delay(200);
+        }
+        string now = "";
+        if (!yes) await OnUi(() => now = Said());
+        Expect(yes, $"never: {what}. It says: \"{now}\", asked {string.Join(' ', site.Asked)}");
+    }
+    await OnUi(() =>
+    {
+        main = new MainWindow("Accounts") { ShowActivated = false };
+        main.Show();
+        BrowserWindow.Open(main, a);
+        window = Open<BrowserWindow>().Single();
+    });
+    await Until("the first page", () => Said().StartsWith("Choose a game"));
+    await OnUi(() => { using var p = Process.GetProcessById((int)Web().BrowserProcessId); p.Kill(); });
+    await Until("that it stopped", () => Said().StartsWith("The page stopped working"));
+    await OnUi(() => typeof(BrowserWindow).GetMethod("OnReload", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(window, new object?[] { window, null }));
+    await Until("the page again", () => Said().StartsWith("Choose a game") && Web() is not null);
+    // Cancelled by the person: the page under it goes on.
+    for (int round = 0; round < 2; round++)
+    {
+        await OnUi(() => _ = Web().ExecuteScriptAsync("window.entrada = window.open('https://accounts.google.com/', '_blank', 'width=500,height=600')"));
+        await Until("Google's window", () => Open<SignInWindow>().Any(w => ((System.Windows.Controls.TextBlock)w.FindName("Address")).Text.StartsWith("accounts.google.com")));
+        if (round == 0)
+        {
+            await OnUi(() => Open<SignInWindow>().Single().Close());
+            string closed = "";
+            for (int i = 0; i < 50 && closed != "true"; i++)
+            {
+                Task<string>? asking = null;
+                await OnUi(() => asking = Web().ExecuteScriptAsync("window.entrada.closed"));
+                closed = await asking!;
+                await Task.Delay(100);
+            }
+            Same(closed, "true", "the page isn't told that it was cancelled");
+            await OnUi(() => Expect(window!.IsVisible, "the page went away with it"));
+        }
+    }
+    await OnUi(() => { BrowserWindow.CloseFor(a); Expect(!Open<SignInWindow>().Any(), "Google's window stays after the page"); });
+    // Removed before its browser is ready.
+    foreach (int wait in new[] { 0, 60, 250 })
+    {
+        var c = Accounts.Add("c" + wait, "", 2);
+        Task<bool>? removing = null;
+        await OnUi(() => BrowserWindow.Open(main!, c));
+        await Task.Delay(wait);
+        await OnUi(() => { BrowserWindow.CloseFor(c); removing = Accounts.RemoveAsync(c); });
+        Expect(await removing!, $"held, removed after {wait} ms");
+        await Task.Delay(2500);
+        Expect(!Directory.Exists(Accounts.FolderOf(c)), $"its folder came back, removed after {wait} ms");
+    }
+    await OnUi(() => { foreach (var w in Open<System.Windows.Window>().ToList()) w.Close(); });
+});
+await Check("U2", "tudo o que o teclado alcança tem nome para o leitor de tela, nas páginas e nas janelas", async () =>
+{
+    var pc = Pc();
+    L.Use(AppLanguage.Portuguese);
+    var a = Accounts.Add("Ana", "nota", 0);
+    pc.Start("RobloxPlayerBeta", now, window: true);
+    RobloxWindows.Expect(a, now);
+    pc.Start("RobloxPlayerBeta", now.AddSeconds(1), window: true);
+    var unnamed = new List<string>();
+    await OnUi(() =>
+    {
+        _ = Watch.LookAsync(); Pump(300);
+        void Look(System.Windows.Window window, string where)
+        {
+            window.ShowActivated = false;
+            window.Show(); Pump(200);
+            void Each(System.Windows.DependencyObject at)
+            {
+                if (at is System.Windows.Controls.Primitives.ButtonBase or System.Windows.Controls.TextBox or System.Windows.Controls.ProgressBar && at is System.Windows.UIElement { IsVisible: true } piece
+                    && System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(piece) is { } peer
+                    && peer.GetName() is var name && (name.Length == 0 || name.Any(c => c >= '\uE000' && c <= '\uF8FF')) && piece is System.Windows.FrameworkElement { TemplatedParent: null } own)
+                    unnamed.Add($"{where}: {own.GetType().Name} {own.Name}");
+                for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(at); i++)
+                    Each(System.Windows.Media.VisualTreeHelper.GetChild(at, i));
+            }
+            Each(window);
+            window.Close();
+        }
+        foreach (var page in AppPages.All) Look(new MainWindow(page.Key), page.Key);
+        var main = new MainWindow("Accounts") { ShowActivated = false };
+        main.Show();
+        Look(new AccountDialog(main, a), "AccountDialog");
+        Look(new RiskWindow(main, "x", RiskWindow.Start), "RiskWindow");
+        Look(Updating("http://127.0.0.1:1/"), "UpdateWindow");
+        main.Close();
+    });
+    Same(string.Join(", ", unnamed), "", "without a name");
+});
+await Check("U3", "apelido repetido: avisa antes de salvar, sem impedir; na edição o cursor começa no fim", async () =>
+{
+    Pc();
+    L.Use(AppLanguage.English);
+    var a = Accounts.Add("Ana", "", 0);
+    Accounts.Add("Bia", "", 1);
+    await OnUi(() =>
+    {
+        var main = new MainWindow("Accounts") { ShowActivated = false };
+        main.Show();
+        string Told(AccountDialog dialog) => ((System.Windows.Controls.TextBlock)dialog.FindName("NicknameHelp")).Text;
+        var dialog = new AccountDialog(main, null);
+        var box = (System.Windows.Controls.TextBox)dialog.FindName("Nickname");
+        string before = Told(dialog);
+        box.Text = " ana ";
+        Expect(Told(dialog) != before && ((System.Windows.Controls.Button)dialog.FindName("SaveButton")).IsEnabled, "not told: " + Told(dialog));
+        box.Text = "Ana 2";
+        Same(Told(dialog), before, "told for nothing");
+        dialog.Close();
+        dialog = new AccountDialog(main, a);
+        Same(Told(dialog), before, "its own name");
+        Same(((System.Windows.Controls.TextBox)dialog.FindName("Nickname")).CaretIndex, 3, "where the writing starts");
+        dialog.Close();
+        main.Close();
+    });
+});
+await Check("K2", "pedir a atualização de novo enquanto ela baixa não baixa duas vezes; Esc desiste", async () =>
+{
+    Pc();
+    var server = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);   // Takes the call and never answers.
+    server.Start();
+    string address = $"http://127.0.0.1:{((System.Net.IPEndPoint)server.LocalEndpoint).Port}/x";
+    try
+    {
+        await OnUi(() =>
+        {
+            var main = new MainWindow("Settings") { ShowActivated = false };
+            main.Show();
+            var update = new UpdateInfo(new Version(9, 9, 9), "v9.9.9", address, 10, new string('a', 64));
+            var first = UpdateWindow.RunAsync(main, update, Array.Empty<string>());
+            var second = UpdateWindow.RunAsync(main, update, Array.Empty<string>());
+            Pump(300);
+            var open = System.Windows.Application.Current.Windows.OfType<UpdateWindow>().ToList();
+            Same(open.Count, 1, "windows");
+            Expect(second.IsCompleted && !second.Result && !first.IsCompleted, "the second goes on");
+            System.Windows.Input.AccessKeyManager.ProcessKey(System.Windows.PresentationSource.FromVisual(open[0]), "\x1B", false);   // Esc
+            for (int i = 0; i < 50 && !first.IsCompleted; i++) Pump(100);
+            Expect(first.IsCompletedSuccessfully && !first.Result && !open[0].IsVisible, "Esc");
+            main.Close();
+        });
+    }
+    finally { server.Stop(); }
 });
 
 Console.WriteLine($"\n{ok} ok, {bugs} bugs");
 try { Directory.Delete(sandbox, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 return bugs;
 
+/// What needs the interface's thread: one for all of them, as there can only be one app.
+async Task OnUi(Action body)
+{
+    if (screen is null)
+    {
+        var ready = new TaskCompletionSource<System.Windows.Threading.Dispatcher>();
+        var thread = new Thread(() =>
+        {
+            typeof(System.Windows.Application).GetField("_resourceAssembly", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.SetValue(null, typeof(BloxCode.App).Assembly);
+            var app = new QuietApp { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+            foreach (string look in new[] { "Manual.Light", "Styles", "Manual" })   // As App.xaml has them.
+                app.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary { Source = new Uri($"/BloxContas;component/UI/Themes/{look}.xaml", UriKind.Relative) });
+            SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+            ready.SetResult(System.Windows.Threading.Dispatcher.CurrentDispatcher);
+            System.Windows.Threading.Dispatcher.Run();
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        screen = await ready.Task;
+    }
+    await screen.InvokeAsync(body).Task.WaitAsync(TimeSpan.FromSeconds(60));
+}
+
+void Pump(int milliseconds)
+{
+    var frame = new System.Windows.Threading.DispatcherFrame();
+    var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(milliseconds) };
+    timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+    timer.Start();
+    System.Windows.Threading.Dispatcher.PushFrame(frame);
+}
+
+UpdateWindow Updating(string address) => (UpdateWindow)typeof(UpdateWindow).GetConstructors(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)[0].Invoke(new object[] { new UpdateInfo(new Version(9, 9, 9), "v9.9.9", address, 10, "") });
+
 void Tag()
 {
-    typeof(System.Windows.Application).GetField("_resourceAssembly", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.SetValue(null, typeof(BloxCode.App).Assembly);
-    var app = new QuietApp();
-    foreach (string look in new[] { "Manual.Light", "Styles", "Manual" })   // As App.xaml has them.
-        app.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary { Source = new Uri($"/BloxContas;component/UI/Themes/{look}.xaml", UriKind.Relative) });
     var game = new System.Windows.Window { Left = 100, Top = 100, Width = 500, Height = 300, ShowActivated = false, Title = "teste da etiqueta" };
     game.Show();
     var handle = new System.Windows.Interop.WindowInteropHelper(game).Handle;
     var tag = new NameTag();
-    void Pass(int milliseconds)
-    {
-        var frame = new System.Windows.Threading.DispatcherFrame();
-        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(milliseconds) };
-        timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
-        timer.Start();
-        System.Windows.Threading.Dispatcher.PushFrame(frame);
-    }
     void Placed(string when)
     {
         var inside = RobloxWindows.Inside(handle)!.Value;
@@ -525,18 +942,18 @@ void Tag()
         Expect(tag.IsVisible && Math.Abs((t.Left + t.Right) - (inside.Left + inside.Right)) <= 2 && t.Top == inside.Top + 6, $"{when}: visible {tag.IsVisible}, {t.Left},{t.Top}-{t.Right} in {inside}");
     }
     tag.Say(new Account { Id = "x", Nickname = "Conta de teste" }, handle, Environment.ProcessId);
-    for (int i = 0; i < 3; i++) { tag.Follow(); Pass(100); }
+    for (int i = 0; i < 3; i++) { tag.Follow(); Pump(100); }
     Placed("at first");
     int seen = 0;
     for (int i = 0; i < 24; i++)
     {
         game.Left += 9; game.Top += 3;
-        Pass(30);
+        Pump(30);
         if (i % 10 == 9) tag.Follow();   // The clock goes on meanwhile.
         if (tag.IsVisible) seen++;
     }
     Same(seen, 0, "seen while it moved");
-    for (int i = 0; i < 3; i++) { tag.Follow(); Pass(100); }
+    for (int i = 0; i < 3; i++) { tag.Follow(); Pump(100); }
     Placed("after moving");
     tag.Close(); game.Close();
 }

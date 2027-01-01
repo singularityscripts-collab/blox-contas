@@ -36,7 +36,7 @@
             <TextBlock x:Name="Heading" Style="{StaticResource Text.DialogTitle}" />
             <TextBlock Text="Nickname" Style="{StaticResource Text.H2}" Margin="0,16,0,6" />
             <TextBox x:Name="Nickname" Style="{StaticResource Input}" AutomationProperties.Name="Nickname" TextChanged="OnText" />
-            <TextBlock Text="Only you see it. It doesn't have to be the name on Roblox." Style="{StaticResource Text.Muted}" Margin="0,4,0,0" TextWrapping="Wrap" />
+            <TextBlock x:Name="NicknameHelp" Text="Only you see it. It doesn't have to be the name on Roblox." Style="{StaticResource Text.Muted}" Margin="0,4,0,0" TextWrapping="Wrap" />
             <TextBlock Text="Colour" Style="{StaticResource Text.H2}" Margin="0,16,0,6" />
             <ui:Flow x:Name="Colours" Gap="4" Margin="-4,0,0,0" />
             <TextBlock Text="Note" Style="{StaticResource Text.H2}" Margin="0,16,0,6" />

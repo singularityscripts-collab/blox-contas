@@ -86,17 +86,23 @@ public static class Accounts
     /// <summary>It names a folder, so nothing but what we make ourselves.</summary>
     private static bool IsId(string? id) => id is { Length: 32 } && id.All(char.IsAsciiHexDigitLower);
 
+    private static string OneLine(string? text) => string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
     private static void Tidy(Account account)
     {
         static string Cut(string? text, int length)
         {
-            text = string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            text = OneLine(text);
             return text.Length <= length ? text : text[..(char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)].TrimEnd();
         }
         account.Nickname = Cut(account.Nickname, NicknameLength) is { Length: > 0 } name ? name : L.T("Account");
         account.Note = Cut(account.Note, NoteLength);
         account.Colour = Math.Clamp(account.Colour, 0, Colours.Length - 1);
     }
+
+    /// <summary>Another account has this nickname. It is allowed, but on the list and over the windows they look the same.</summary>
+    public static bool IsTaken(string nickname, Account? except) =>
+        Data.Accounts.Any(a => a != except && a.Nickname.Equals(OneLine(nickname), StringComparison.CurrentCultureIgnoreCase));
 
     /// <summary>The first colour nobody has yet.</summary>
     public static int NextColour() => Enumerable.Range(0, Colours.Length).OrderBy(c => Data.Accounts.Count(a => a.Colour == c)).First();

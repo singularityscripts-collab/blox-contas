@@ -37,7 +37,7 @@ public partial class OpenPage : UserControl
         {
             string name = window.Account?.Nickname ?? L.T("Unknown account");
             string since = window.Process.StartedAt is { } at ? L.F($"Open since {at.ToLocalTime():t}") : "";
-            var line = Ui.Line(name, window.Account is null ? L.T("It wasn't opened from here, or it took too long to appear.") : window.Notice is not null ? L.T("Roblox gave an error") : since,
+            var line = Ui.Line(name, window.Notice is not null ? L.T("Roblox gave an error") : window.Account is null ? L.T("It wasn't opened from here, or it took too long to appear.") : since,
                 Ui.Button(L.T("Show"), "Button.Secondary", () => RobloxWindows.Show(window), L.F($"Show {name}")),
                 Ui.Button(L.T("Close"), "Button.Ghost", async () => await CloseAsync(new[] { window }), L.F($"Close {name}")));
             var badge = Swatch.Make(window.Account);
@@ -47,7 +47,7 @@ public partial class OpenPage : UserControl
             List.Children.Add(line);
         }
         Main.Description = Watch.Windows.Count == 0 ? L.T("No Roblox open. Open an account and join a game: its window shows up here.") : "";
-        ArrangeButton.IsEnabled = Watch.Windows.Count > 1;
+        ArrangeButton.IsEnabled = Watch.Games.Skip(1).Any();
         CloseAllButton.IsEnabled = Watch.Windows.Count > 0;
         _window.RefreshStatus();
     }
@@ -66,9 +66,9 @@ public partial class OpenPage : UserControl
     private async void OnArrange(object sender, RoutedEventArgs e)
     {
         var windows = Watch.Windows;
-        ArrangeButton.IsEnabled = false;
-        try { await Task.Run(() => RobloxWindows.Arrange(windows)); }
-        finally { ArrangeButton.IsEnabled = Watch.Windows.Count > 1; }
+        using (ArrangeButton.Busy())
+            await Task.Run(() => RobloxWindows.Arrange(windows));
+        ArrangeButton.IsEnabled = Watch.Games.Skip(1).Any();
     }
 
     private async void OnCloseAll(object sender, RoutedEventArgs e)
